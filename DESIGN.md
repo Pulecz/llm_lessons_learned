@@ -1,0 +1,65 @@
+# llm_lessons_learned - Design
+
+What this is, why it is that way, and what is still open. Status words: DECIDED (D-nnn, date), OPEN (Q-n).
+
+## 1. Why this exists, honestly
+A coding agent starts every session without the mistakes of the last one, and makes many of them again. The owner's projects
+write each one down in private notes, one set per language or kind of screen, and the owner's agents grep them before they
+write code. This repo is the part of those notes a stranger can use.
+
+Searches: web, 2026-12-22: "lessons learned rules for AI coding agents, common mistakes per language", "awesome-cursorrules
+collection of rules files", "curated agent skills Rust Python Go good and bad code examples", "lessons learned repository AI
+coding agents mistakes knowledge base real incidents".
+
+| tool | what it does | against this repo |
+|---|---|---|
+| dimitritholen/gotcha, FridayKoi/lessons-md, mikaeladityan/lessons-learned (READMEs read 2026-12-22) | record the pitfalls your own agent hits | they start empty; this one holds what was recorded already, and records nothing |
+| joeblackwaslike/lessons-learned (README read 2026-12-22) | the closest: captures mistakes from session logs, shows a lesson before a tool call, names 137 active lessons, measures the effect | about tool calls and commands more than about how a language or a library behaves; this repo has no way to put a lesson in front of the agent |
+| hadiux0295/claude-code-mistake-guards (README read 2026-12-22) | hooks that refuse a known mistake | a hook stops what a rule only asks for; it covers seven mistakes |
+| PatrickJS/awesome-cursorrules, sanjeed5/awesome-cursor-rules-mdc (READMEs read 2026-12-22) | rules per framework, sent in or generated from a web search | cover far more frameworks; do not say what went wrong or how often |
+| apollographql/skills, rust-best-practices (SKILL.md read 2026-12-22) | a handbook of good Rust | teaches the whole; this repo has only what agents got wrong |
+
+## 2. Place in the ecosystem, non-goals
+For anyone who has an agent write code in one of the eight. It is text in folders: no program, no plugin, no service. It never
+becomes a course or a style guide, and it does not record a reader's own mistakes.
+
+## 3. Owner constraints
+- The private notes are the source. A lesson is written there first, with its evidence, and this repo is a copy.
+- Nothing private goes out: no project that is not public, no person, no machine, no path, no place.
+- The owner publishes; a session never pushes.
+
+## 4. Design principles
+1. A lesson is a rule, its reason and its code. Without the reason an agent cannot tell when the rule does not hold.
+2. What cannot be said without a private name is not said. The count of held-back lessons is public, their text is not.
+3. A reader never needs more than one list and the lessons it leads to; nothing here is meant to be read whole.
+
+## 5. What a lesson carries
+A heading that is the rule. A line of facts: Applies, Seen on, Caught by, Recorded cases. The reason in prose. Code, the wrong
+one marked `BAD`. A link to another lesson becomes plain text when that lesson is held back.
+
+## 6. Architecture
+| block | location | tag | notes |
+|---|---|---|---|
+| lessons | `python/`, `rust/`, `go/`, `shell/`, `web/`, `tui/`, `gui/`, `godot/` | KEEP | written by a script (D-003) |
+| lists | `<language>/README.md`, `INDEX.md` | KEEP | written by the same script |
+| documents | the root, `docs/`, `.github/` | KEEP | written by hand |
+
+## Open questions ledger (LIVING)
+- Q-1 (OPEN, 2026-12-22): the examples are there to be copied, and GPL-3.0-or-later covers them too. A careful reader will ask
+  whether a few copied lines bind the program they go into. Options: leave it as it is; or allow the code blocks under terms
+  without conditions (such as 0BSD) while the text stays GPL-3.0-or-later. The first keeps some readers away; the second gives
+  up the claim on the code. For the owner to rule before the first push.
+
+## Decisions ledger (LIVING, append only)
+| id | date | decision (one line) | section | from |
+|----|------|---------------------|---------|------|
+| D-001 | 2026-12-22 | One public repo for all eight sets of notes, not one each: a reader clones once. Against: who needs Go alone gets the rest too | 1, 6 | owner 2026-12-22 |
+| D-002 | 2026-12-22 | A lesson goes out as rule, reason, code and the number of recorded cases. The stories stay private. Against: a story is what makes a rule believable, and a number stands in its place | 4, 5 | owner 2026-12-22 |
+| D-003 | 2026-12-22 | The lesson folders and `INDEX.md` are written by a script in the owner's private standard repo and never edited here; a change is proposed in an issue or a pull request and made in the notes first. A lesson that still names something private after its story is gone is held back whole: 93 of 862 on the first day. Every new text is read before its commit. Against: a pull request here cannot be merged as it is | 3, 5 | owner 2026-12-22 |
+| D-004 | 2026-12-22 | GPL-3.0-or-later, as every public repo of the owner. How the examples may be used: Q-1 | - | owner 2026-12-22 |
+| D-005 | 2026-12-22 | Home is https://git.pulec.foo, GitHub holds a mirror | - | owner 2026-12-22 |
+| D-006 | 2026-12-22 | Lesson text keeps its characters: the separator between the facts, box drawing and accents in examples about width and encoding. The documents of the root stay ASCII | 5 | the script's output |
+| D-007 | 2026-12-22 | No AUR package: documents, cloned beside the projects that use them | 2 | owner 2026-12-22, ruled for the standard's public repo |
+
+## Conventions
+Commits carry a reason and a tier; decisions cite D-nnn; bare `make` prints help.

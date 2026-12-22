@@ -1,0 +1,9 @@
+# llm_lessons_learned - implementation journal
+
+Runs alongside `git log`: what changed and why, in plain English, with what each entry assumed. One entry per chunk of work,
+`docs/journal/NNNN-slug.md`, from `docs/journal/TEMPLATE.md`, in the commit it describes; small changes get none.
+
+## Index (newest first)
+| #    | date       | title | commits | decisions |
+|------|------------|-------|---------|-----------|
+| 0000 | 2026-12-22 | The first version: 769 lessons for eight kinds of code | this | D-001 to D-007 |

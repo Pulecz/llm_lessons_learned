@@ -1,0 +1,173 @@
+# Terminal user interfaces: 140 lessons
+
+Written by a script from private notes; never edited here.
+
+## Drawing and width
+
+- [A cell with an escape sequence declares its width](drawing-and-width.md#a-cell-with-an-escape-sequence-declares-its-width)
+- [A sixel picture is a whole number of 6-pixel bands tall](drawing-and-width.md#a-sixel-picture-is-a-whole-number-of-6-pixel-bands-tall)
+- [A sixel picture cannot paint the terminal's background](drawing-and-width.md#a-sixel-picture-cannot-paint-the-terminals-background)
+- [Terminal images never cross mosh](drawing-and-width.md#terminal-images-never-cross-mosh)
+- [Measure width per grapheme cluster](drawing-and-width.md#measure-width-per-grapheme-cluster)
+- [No set_string per glyph in a hot painter](drawing-and-width.md#no-set_string-per-glyph-in-a-hot-painter)
+- [Scroll and cursor arithmetic saturates](drawing-and-width.md#scroll-and-cursor-arithmetic-saturates)
+- [The input's scroll bound is the draw's](drawing-and-width.md#the-inputs-scroll-bound-is-the-draws)
+- [Escape control characters in outside text](drawing-and-width.md#escape-control-characters-in-outside-text)
+- [A cut path keeps its name](drawing-and-width.md#a-cut-path-keeps-its-name)
+- [A new strip takes a row of its own, not a landmark's place](drawing-and-width.md#a-new-strip-takes-a-row-of-its-own-not-a-landmarks-place)
+- [Text in a shared border gets the width the rest leaves](drawing-and-width.md#text-in-a-shared-border-gets-the-width-the-rest-leaves)
+- [An overlay renders after everything it covers](drawing-and-width.md#an-overlay-renders-after-everything-it-covers)
+- [A box that takes rows from a list gives the scroll back when it goes](drawing-and-width.md#a-box-that-takes-rows-from-a-list-gives-the-scroll-back-when-it-goes)
+- [A box sized by its item count is clamped to the screen and scrolls to its cursor](drawing-and-width.md#a-box-sized-by-its-item-count-is-clamped-to-the-screen-and-scrolls-to-its-cursor)
+- [A screen reader hears the diff, not the screen](drawing-and-width.md#a-screen-reader-hears-the-diff-not-the-screen)
+
+## Loop and redraw
+
+- [Draw on change](loop-and-redraw.md#draw-on-change)
+- [A scrolling tile rewrites every cell](loop-and-redraw.md#a-scrolling-tile-rewrites-every-cell)
+- [Drawing only draws](loop-and-redraw.md#drawing-only-draws)
+- [Tick to a deadline](loop-and-redraw.md#tick-to-a-deadline)
+- [Coalesce redraws and close every synchronized frame](loop-and-redraw.md#coalesce-redraws-and-close-every-synchronized-frame)
+- [Subscribe before you sample](loop-and-redraw.md#subscribe-before-you-sample)
+- [Compute status at render time](loop-and-redraw.md#compute-status-at-render-time)
+- [Step a held key from the last value sent](loop-and-redraw.md#step-a-held-key-from-the-last-value-sent)
+- [Long work never runs on the screen's thread](loop-and-redraw.md#long-work-never-runs-on-the-screens-thread)
+- [A stop key reaches the work in hand](loop-and-redraw.md#a-stop-key-reaches-the-work-in-hand)
+- [Memoize per-row calls that leave the process](loop-and-redraw.md#memoize-per-row-calls-that-leave-the-process)
+- [A frame's work grows with the screen, not the data](loop-and-redraw.md#a-frames-work-grows-with-the-screen-not-the-data)
+- [Budget a watcher's full re-reads by their own cost](loop-and-redraw.md#budget-a-watchers-full-re-reads-by-their-own-cost)
+- [A folder's own change time misses a file's mode: send attribute events to a per-name re-stat](loop-and-redraw.md#a-folders-own-change-time-misses-a-files-mode-send-attribute-events-to-a-per-name-re-stat)
+- [A thread worker opens its own connection](loop-and-redraw.md#a-thread-worker-opens-its-own-connection)
+- [A frame that sees a change stamp and must wait takes nothing: the stamp is used when the work runs](loop-and-redraw.md#a-frame-that-sees-a-change-stamp-and-must-wait-takes-nothing-the-stamp-is-used-when-the-work-runs)
+
+## Patterns held
+
+- [Pure key-to-action dispatch](patterns-held.md#pure-key-to-action-dispatch)
+- [One function for layout arithmetic, used by drawing and by hit-testing](patterns-held.md#one-function-for-layout-arithmetic-used-by-drawing-and-by-hit-testing)
+- [An ASCII mode as one pass over the finished frame](patterns-held.md#an-ascii-mode-as-one-pass-over-the-finished-frame)
+- [One serialized layout tree, two adapters](patterns-held.md#one-serialized-layout-tree-two-adapters)
+- [Images: probe once, decode in one worker, latest job wins](patterns-held.md#images-probe-once-decode-in-one-worker-latest-job-wins)
+- [Suspend as an action handled between frames](patterns-held.md#suspend-as-an-action-handled-between-frames)
+- [Per-item bounded log buffers and one pane that follows the cursor](patterns-held.md#per-item-bounded-log-buffers-and-one-pane-that-follows-the-cursor)
+- [Throttle progress ticks; log a stage once](patterns-held.md#throttle-progress-ticks-log-a-stage-once)
+- [Pause signals the process group](patterns-held.md#pause-signals-the-process-group)
+- [Refuse to apply over a change the screen did not see](patterns-held.md#refuse-to-apply-over-a-change-the-screen-did-not-see)
+- [Words on screen are computed from structured fields](patterns-held.md#words-on-screen-are-computed-from-structured-fields)
+- [A polled, versioned snapshot instead of calls from the worker](patterns-held.md#a-polled-versioned-snapshot-instead-of-calls-from-the-worker)
+
+## Screens and feedback
+
+- [One key saves, on every screen that edits](screens-and-feedback.md#one-key-saves-on-every-screen-that-edits)
+- [A ruling not built is a TASKS row, not a placeholder on screen](screens-and-feedback.md#a-ruling-not-built-is-a-tasks-row-not-a-placeholder-on-screen)
+- [A key that cannot act says so](screens-and-feedback.md#a-key-that-cannot-act-says-so)
+- [Every mouse action has a key](screens-and-feedback.md#every-mouse-action-has-a-key)
+- [Mouse off by default where people copy text out](screens-and-feedback.md#mouse-off-by-default-where-people-copy-text-out)
+- [A failure shows its reason](screens-and-feedback.md#a-failure-shows-its-reason)
+- [A count over a total counts like with like](screens-and-feedback.md#a-count-over-a-total-counts-like-with-like)
+- [No blanket exception catch around a UI update](screens-and-feedback.md#no-blanket-exception-catch-around-a-ui-update)
+- [The decision screen shows everything the action will change](screens-and-feedback.md#the-decision-screen-shows-everything-the-action-will-change)
+- [Redo follows an undo; a new action ends it](screens-and-feedback.md#redo-follows-an-undo-a-new-action-ends-it)
+- [A key that changes the outcome is drawn as a key](screens-and-feedback.md#a-key-that-changes-the-outcome-is-drawn-as-a-key)
+- [A hint's key reads apart from its word](screens-and-feedback.md#a-hints-key-reads-apart-from-its-word)
+- [A key that picks a direction points the way the screen draws it](screens-and-feedback.md#a-key-that-picks-a-direction-points-the-way-the-screen-draws-it)
+- [An entry that cannot be read is listed and named](screens-and-feedback.md#an-entry-that-cannot-be-read-is-listed-and-named)
+- [A kept view comes back only where it was left](screens-and-feedback.md#a-kept-view-comes-back-only-where-it-was-left)
+- [Opening an item reads it again](screens-and-feedback.md#opening-an-item-reads-it-again)
+- [Unsaved means the content differs from the file](screens-and-feedback.md#unsaved-means-the-content-differs-from-the-file)
+- [Check every step's inputs before the first bar](screens-and-feedback.md#check-every-steps-inputs-before-the-first-bar)
+- [A phase after the bar's end gets its own label](screens-and-feedback.md#a-phase-after-the-bars-end-gets-its-own-label)
+- [Run a slow query once and show stale data first](screens-and-feedback.md#run-a-slow-query-once-and-show-stale-data-first)
+- [Stacked message boxes read in the order they happened](screens-and-feedback.md#stacked-message-boxes-read-in-the-order-they-happened)
+- [An untouched prefilled path is the value it was filled from](screens-and-feedback.md#an-untouched-prefilled-path-is-the-value-it-was-filled-from)
+- [A job queued for later opens nothing: one strip row now, its box when it runs or asks](screens-and-feedback.md#a-job-queued-for-later-opens-nothing-one-strip-row-now-its-box-when-it-runs-or-asks)
+- [A rule that leaves out what a walk meets never leaves out what the user named](screens-and-feedback.md#a-rule-that-leaves-out-what-a-walk-meets-never-leaves-out-what-the-user-named)
+- [A menu of programs lists the user's choices, the rest behind one row](screens-and-feedback.md#a-menu-of-programs-lists-the-users-choices-the-rest-behind-one-row)
+- [A key bar sizes each cell by its key and label](screens-and-feedback.md#a-key-bar-sizes-each-cell-by-its-key-and-label)
+
+## Subprocess and suspend
+
+- [A child that may prompt never runs on pipes](subprocess-and-suspend.md#a-child-that-may-prompt-never-runs-on-pipes)
+- [Isolation needs its teardown in the same change](subprocess-and-suspend.md#isolation-needs-its-teardown-in-the-same-change)
+- [A child that only draws progress on a terminal runs on a pty](subprocess-and-suspend.md#a-child-that-only-draws-progress-on-a-terminal-runs-on-a-pty)
+- [A probe of a shell's output waits for its first prompt](subprocess-and-suspend.md#a-probe-of-a-shells-output-waits-for-its-first-prompt)
+- [A pane shell gets PWD with its working directory](subprocess-and-suspend.md#a-pane-shell-gets-pwd-with-its-working-directory)
+- [A hidden shell that reads the user's rc is set up again after the rc](subprocess-and-suspend.md#a-hidden-shell-that-reads-the-users-rc-is-set-up-again-after-the-rc)
+- [A shell kept in the pane's folder changes folder from its own prompt hook](subprocess-and-suspend.md#a-shell-kept-in-the-panes-folder-changes-folder-from-its-own-prompt-hook)
+- [A two-way folder sync lets a report it has not mirrored win](subprocess-and-suspend.md#a-two-way-folder-sync-lets-a-report-it-has-not-mirrored-win)
+- [A command's output for the pager goes down a pipe](subprocess-and-suspend.md#a-commands-output-for-the-pager-goes-down-a-pipe)
+- [A respawn guard fires only on a death the user did not cause](subprocess-and-suspend.md#a-respawn-guard-fires-only-on-a-death-the-user-did-not-cause)
+- [A shell's alternate screen entered and left in one write is not a program](subprocess-and-suspend.md#a-shells-alternate-screen-entered-and-left-in-one-write-is-not-a-program)
+- [A line that says where the next command runs is drawn from the pane, not from the shell's last report](subprocess-and-suspend.md#a-line-that-says-where-the-next-command-runs-is-drawn-from-the-pane-not-from-the-shells-last-report)
+- [A key sent to a pane shell is answered when the shell reads it, which can be after the wait gave up](subprocess-and-suspend.md#a-key-sent-to-a-pane-shell-is-answered-when-the-shell-reads-it-which-can-be-after-the-wait-gave-up)
+- [A program handed the terminal to ask a question gets a visible cursor and a clean screen](subprocess-and-suspend.md#a-program-handed-the-terminal-to-ask-a-question-gets-a-visible-cursor-and-a-clean-screen)
+- [A line typed into a pane's shell is keys: refuse a control character in it, quotes do not help](subprocess-and-suspend.md#a-line-typed-into-a-panes-shell-is-keys-refuse-a-control-character-in-it-quotes-do-not-help)
+
+## Terminal input
+
+- [One stdin reader at a time](terminal-input.md#one-stdin-reader-at-a-time)
+- [The wait and the parser look at the same buffer](terminal-input.md#the-wait-and-the-parser-look-at-the-same-buffer)
+- [Every child gets /dev/null on stdin](terminal-input.md#every-child-gets-devnull-on-stdin)
+- [One startup probe, every query optional](terminal-input.md#one-startup-probe-every-query-optional)
+- [Flush pending input before a child takes the terminal](terminal-input.md#flush-pending-input-before-a-child-takes-the-terminal)
+- [Die with the terminal](terminal-input.md#die-with-the-terminal)
+- [A terminal input error ends the program](terminal-input.md#a-terminal-input-error-ends-the-program)
+- [Subscribe to SIGWINCH in the loop](terminal-input.md#subscribe-to-sigwinch-in-the-loop)
+- [Bracketed paste while the app owns the terminal](terminal-input.md#bracketed-paste-while-the-app-owns-the-terminal)
+- [Parse key combos once and give protocol-dependent keys an alias](terminal-input.md#parse-key-combos-once-and-give-protocol-dependent-keys-an-alias)
+- [Read the cell size from the window size after a zoom](terminal-input.md#read-the-cell-size-from-the-window-size-after-a-zoom)
+- [A key promised for a line reaches it only where no outer context binds it first](terminal-input.md#a-key-promised-for-a-line-reaches-it-only-where-no-outer-context-binds-it-first)
+
+## Terminal lifecycle
+
+- [No any-motion mouse reports](terminal-lifecycle.md#no-any-motion-mouse-reports)
+- [Panic and exit reset every mode](terminal-lifecycle.md#panic-and-exit-reset-every-mode)
+- [After a child returns, repaint everything](terminal-lifecycle.md#after-a-child-returns-repaint-everything)
+- [The panic hook ships with raw mode](terminal-lifecycle.md#the-panic-hook-ships-with-raw-mode)
+- [The alternate screen takes its answers along](terminal-lifecycle.md#the-alternate-screen-takes-its-answers-along)
+- [Error output is plain off a terminal](terminal-lifecycle.md#error-output-is-plain-off-a-terminal)
+- [Keep stderr off the screen while the TUI holds it](terminal-lifecycle.md#keep-stderr-off-the-screen-while-the-tui-holds-it)
+- [Prompt only on a terminal](terminal-lifecycle.md#prompt-only-on-a-terminal)
+
+## Testing
+
+- [A UI test reads the drawn screen](testing.md#a-ui-test-reads-the-drawn-screen)
+- [Keep a pty tier with a real shell](testing.md#keep-a-pty-tier-with-a-real-shell)
+- [A pty driver answers every startup query](testing.md#a-pty-driver-answers-every-startup-query)
+- [Expect one contiguous run from a diff renderer](testing.md#expect-one-contiguous-run-from-a-diff-renderer)
+- [A new test is proved by breaking what it guards](testing.md#a-new-test-is-proved-by-breaking-what-it-guards)
+- [A test reaches a menu entry through one named helper](testing.md#a-test-reaches-a-menu-entry-through-one-named-helper)
+- [Text drawn on every screen is matched by no test wait](testing.md#text-drawn-on-every-screen-is-matched-by-no-test-wait)
+- [A screen check matches across a row break](testing.md#a-screen-check-matches-across-a-row-break)
+- [A hang-up test closes every copy of the pty master](testing.md#a-hang-up-test-closes-every-copy-of-the-pty-master)
+- [A flaky test is a bug report](testing.md#a-flaky-test-is-a-bug-report)
+- [UI state must be constructible without devices](testing.md#ui-state-must-be-constructible-without-devices)
+- [Name the one check that counts](testing.md#name-the-one-check-that-counts)
+- [A recall test restarts the program](testing.md#a-recall-test-restarts-the-program)
+- [A driver's key outwaits the program's key gate](testing.md#a-drivers-key-outwaits-the-programs-key-gate)
+- [A driver that waits for the end answers every question](testing.md#a-driver-that-waits-for-the-end-answers-every-question)
+- [A lone Esc gets a pause before the next key](testing.md#a-lone-esc-gets-a-pause-before-the-next-key)
+- [A test waits on its event, never on a fixed pause](testing.md#a-test-waits-on-its-event-never-on-a-fixed-pause)
+- [A notification check moves the focus off the terminal first](testing.md#a-notification-check-moves-the-focus-off-the-terminal-first)
+- [A scripted recording waits on the screen after each key and compares only the frames a wait settled](testing.md#a-scripted-recording-waits-on-the-screen-after-each-key-and-compares-only-the-frames-a-wait-settled)
+- [Drive a new screen in the built binary at every width it was designed at, moving its cursor](testing.md#drive-a-new-screen-in-the-built-binary-at-every-width-it-was-designed-at-moving-its-cursor)
+- [A picture written is not a picture shown: a check waits for its pixels on screen](testing.md#a-picture-written-is-not-a-picture-shown-a-check-waits-for-its-pixels-on-screen)
+
+## Textual
+
+- [call_from_thread is for thread workers, through the app](textual.md#call_from_thread-is-for-thread-workers-through-the-app)
+- [Never block in on_mount or an action handler](textual.md#never-block-in-on_mount-or-an-action-handler)
+- [Stop background painters before suspending](textual.md#stop-background-painters-before-suspending)
+- [Size the container, not the symptom](textual.md#size-the-container-not-the-symptom)
+- [Update cells in place](textual.md#update-cells-in-place)
+- [DataTable keys are objects](textual.md#datatable-keys-are-objects)
+- [Name DataTable columns with explicit keys](textual.md#name-datatable-columns-with-explicit-keys)
+- [update_cell keeps the column width](textual.md#update_cell-keeps-the-column-width)
+- [Keep a table inside its pane](textual.md#keep-a-table-inside-its-pane)
+- [Log does not wrap](textual.md#log-does-not-wrap)
+- [App.query_one searches the active screen](textual.md#appquery_one-searches-the-active-screen)
+- [Pin the Textual version](textual.md#pin-the-textual-version)
+
+## Tool under the tui
+
+- [A wrapped tool may open its own UI and use $PWD](tool-under-the-tui.md#a-wrapped-tool-may-open-its-own-ui-and-use-pwd)
+- [A second frontend needs one controller in the core](tool-under-the-tui.md#a-second-frontend-needs-one-controller-in-the-core)

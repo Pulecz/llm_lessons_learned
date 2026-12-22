@@ -1,0 +1,278 @@
+# Web pages: security
+
+## Refuse another site's POST by Sec-Fetch-Site, then by Origin: plain http on the LAN sends no Sec-Fetch-Site
+
+**Applies:** http · **Seen on:** Firefox 160.0, Chromium 151.0.7922.34 (playwright-go v0.6201.1), Go 1.27 · **Caught by:** a browser test on a LAN-like name mapped to loopback · **Recorded cases:** 1
+
+A server with no login, or one on 127.0.0.1, answers any page the person opens: a hidden form on another site posts
+to it, and the browser runs on the same machine. With a login, a `SameSite=Lax` cookie still goes with a POST from
+another port of the same host, which is same-site. Refuse every method but GET, HEAD and OPTIONS when
+`Sec-Fetch-Site` is `cross-site` or `same-site`; when it is missing, refuse a present `Origin` that names another
+host, `null` included; let a request with neither through (curl, hooks, players). Do not rely on `Sec-Fetch-Site`
+alone: browsers send it to https and localhost only, so the phone on the LAN over plain http sends only `Origin`.
+Never set `Referrer-Policy: no-referrer` on such pages: the browser then sends `Origin: null` on their own POSTs.
+
+```go
+// BAD: login off answers every client on this machine, whatever page sent it
+if !authActive() && privateClient(r.RemoteAddr) {
+	next.ServeHTTP(w, r)
+	return
+}
+```
+
+```go
+// Package guard refuses a request that may change something when another site sent it.
+package guard
+
+import (
+	"net/http"
+	"net/url"
+)
+
+// CrossSite wraps every route, login on or off.
+func CrossSite(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if reason := refusal(r); reason != "" {
+			http.Error(w, "refused: a page of another site sent this ("+reason+")", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func refusal(r *http.Request) string {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return ""
+	}
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		if site == "same-origin" || site == "none" {
+			return ""
+		}
+		return "Sec-Fetch-Site: " + site // cross-site, same-site, or a value not known yet
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return "" // not a browser: curl, a hook, a player
+	}
+	// The host only: a TLS proxy in front sends Origin https to a plain-http server.
+	if u, err := url.Parse(origin); err != nil || u.Host == "" || u.Host != r.Host {
+		return "Origin: " + origin
+	}
+	return ""
+}
+```
+
+## A server on 127.0.0.1 answers only its own Host names: under DNS rebinding another site's page is same-origin, and both cross-site checks pass it
+
+**Applies:** http · **Seen on:** not run (read from code); the guard below vetted and tested with Go 1.27 · **Caught by:** handler tests that send a foreign `Host`, and a missing one, on GET and on POST · **Recorded cases:** 2
+
+DNS rebinding: a page at `http://evil.example:<port>` whose name the attacker re-points at 127.0.0.1
+sends its requests to the local server as its own origin. They carry `Sec-Fetch-Site: same-origin`, and `Origin`
+equals `Host` (both `evil.example:<port>`), so the check of the lesson above lets writes through, and the page reads
+every answer, GETs included. Before any handler, on every method and on the not-found fallback, answer 421 to a
+`Host` that is not exactly `127.0.0.1:<port>` or `localhost:<port>`, a missing one included. Compare a present
+`Origin` with those same two origins, never with the request's own `Host`, which the attacker names: the lesson
+above's `u.Host != r.Host` is safe only behind this check. Browsers' local-network protections are not counted on.
+
+```go
+// Package guard answers only the names this server is reached by on loopback.
+package guard
+
+import (
+	"fmt"
+	"net/http"
+)
+
+// OwnHost wraps every route, in front of CrossSite: DNS rebinding makes another
+// site's page same-origin, so only the Host header still tells the two apart.
+// A missing Host is "" and is refused too.
+func OwnHost(port int, next http.Handler) http.Handler {
+	allowed := map[string]bool{
+		fmt.Sprintf("127.0.0.1:%d", port): true,
+		fmt.Sprintf("localhost:%d", port): true,
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !allowed[r.Host] {
+			msg := fmt.Sprintf("misdirected: open http://127.0.0.1:%d/", port)
+			http.Error(w, msg, http.StatusMisdirectedRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+```
+
+## A rate limit in front of basic auth counts the 401s: size its burst from a counted first load behind the gate
+
+**Applies:** http, firefox, chromium · **Caught by:** a counted first load behind the gate, with every request's status · **Recorded cases:** 1
+
+After a 401, a browser sends the credentials ahead only to paths at or below the page's own directory
+(RFC 7617, section 2.2). A page at `/room/x/` whose scripts and stylesheets sit at `/`
+sends each of them once bare, gets a 401, and sends it again with the credentials. So a first load costs
+about twice the page's file count. nginx's `limit_req` runs before `auth_basic`, so the 401s spend the
+burst too. A burst sized from the page's file count refuses part of the first load with 503, and a page
+whose form needs its scripts never shows it. Count a first load behind the gate, request by request,
+and size the burst (and `limit_conn`, which counts each HTTP/2 stream) from that count, with room for a
+second visitor behind the same address.
+
+```nginx
+# BAD: sized for the page's own files; the first load's 401s spend the same burst
+limit_req zone=general burst=20 nodelay;
+```
+
+```nginx
+limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
+limit_conn_zone $binary_remote_addr zone=addr:10m;
+server {
+    # limit_req runs before auth_basic: a first load's 401s count toward the burst. The page sits
+    # below /, so each of its root-level assets goes out bare (401), then with the credentials.
+    # Burst sized from a counted first load behind the gate (33), with room for a second guest.
+    location / {
+        limit_req zone=general burst=60 nodelay;
+        limit_conn addr 60;   # each HTTP/2 stream counts as a connection
+        auth_basic "gate";
+        auth_basic_user_file htpasswd;
+    }
+}
+```
+
+## A phone that cannot reach a page served on the LAN: check the browser's Android "Nearby devices" permission before the firewall
+
+**Applies:** general · **Recorded cases:** 1
+
+A page served on the LAN can load on the computer and on other machines and still not reach a phone on the
+same network. Android gives a browser the local network only with its "Nearby devices" permission;
+without it the page does not load, and the firewall looks like the cause. When a phone alone cannot
+reach a LAN page, check that permission for the browser before touching the firewall. Put the line in a
+page's phone checklist.
+
+## An address that names one record checks the id's shape before anything reads it: a path segment that reaches a query as a filter can act on every record
+
+**Applies:** http, axum · **Caught by:** a test that sends query-shaped ids through the write path and proves the store saw none of them · **Recorded cases:** 1
+
+A route like `/task/<id>/done` takes its id from the path, and the handler passes it on to whatever selects
+the record. When that is a query language (a store's filter, a search, a SQL fragment built by hand), any
+text in the path is a query too: `/task/status:pending/done` completes every pending task. Parse the path
+segment into an id type that only the record id's shape passes (a UUID's 8-4-4-4-12 hex), in the layer that
+talks to the store, before it starts, and answer anything else 400. Let every write take that type, never a
+string, and keep a test that sends query-shaped ids and proves nothing reached the store.
+
+```rust
+// BAD: the path segment goes to the store as its filter
+async fn done(Path(id): Path<String>) -> Response {
+    run_task(&[&id, "done"]).await
+}
+```
+
+```rust
+/// A task id from the URL path. The store takes a filter where the id goes, so a path segment
+/// like `status:pending` would select every pending task: only the 8-4-4-4-12 hex shape passes,
+/// checked in the layer that starts the store's process, before it starts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskId(String);
+
+impl TaskId {
+    pub fn parse(s: &str) -> Result<TaskId, String> {
+        let groups: Vec<&str> = s.split('-').collect();
+        let shape = groups.len() == 5
+            && groups.iter().zip([8, 4, 4, 4, 12]).all(|(g, n)| g.len() == n && g.bytes().all(|b| b.is_ascii_hexdigit()));
+        if shape { Ok(TaskId(s.to_ascii_lowercase())) } else { Err(format!("not a task id: {s}")) }
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Every write takes a TaskId, never a string, so nothing unchecked reaches the store.
+pub fn done(run: &mut impl FnMut(&[&str]), id: &TaskId) {
+    run(&[id.as_str(), "done"]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_query_shaped_id_runs_nothing() {
+        let mut calls: Vec<Vec<String>> = Vec::new();
+        let mut run = |args: &[&str]| calls.push(args.iter().map(|a| a.to_string()).collect());
+        for path in ["status:pending", "+PENDING", "1", "a1b2c3d4-0000-0000-0000-00000000000g", ""] {
+            match TaskId::parse(path) {
+                Ok(id) => done(&mut run, &id),
+                Err(e) => assert!(e.starts_with("not a task id")),
+            }
+        }
+        let id = TaskId::parse("A1B2C3D4-1111-2222-3333-444455556666").unwrap();
+        done(&mut run, &id);
+        // only the one real id reached the store
+        assert_eq!(calls, vec![vec!["a1b2c3d4-1111-2222-3333-444455556666".to_string(), "done".to_string()]]);
+    }
+}
+```
+
+## A form's CSRF field renders the token its response's cookie holds: a test sends the field the page carries, never the cookie jar's value
+
+**Applies:** http, html · **Seen on:** FastAPI + Jinja2 + HTMX · **Recorded cases:** 1
+
+In a double-submit CSRF scheme the form's hidden field and the cookie must hold the same token. When the
+template fills the field from the cookie the request *brought*, while the middleware *sets* a token in the
+response (a first visit, a rotation after a POST), the page carries a token its cookie no longer holds: a
+first visit renders an empty field, and a form shown again with its error (a failed login) carries the
+token the rotation just replaced. Pick the token before the route runs, keep it on the request, render
+that one, and set the cookie only when it is new. A rotation after every POST also breaks the Back button
+and a second tab; one token per cookie, renewed at login and logout, does not. A test reads the token from
+the page's field, as a browser sends it: a helper that reads the client's cookie jar proves a path no
+browser takes.
+
+```python
+# Starlette middleware dispatch: pick the token before the route, render that one.
+token = cookie if cookie and valid(cookie) else new_token()
+request.state.csrf_token = token          # the template's csrf_token() reads this, not request.cookies
+response = await call_next(request)
+if token != cookie:
+    set_csrf_cookie(response, token)      # only a new token is set; other forms keep it
+
+# The test sends what the page carries, never client.cookies:
+token = re.search(r'name="csrf_token" value="([^"]*)"', page.text).group(1)
+```
+
+## An auth check that answers htmx apart is tested by the type both answers share: a route that tests for the redirect class runs on for anyone who sends HX-Request
+
+**Applies:** htmx, fastapi, http · **Seen on:** htmx 2.0.4, fastapi 0.135.1, starlette 0.52.1 · **Caught by:** a test that POSTs with `HX-Request: true` and no session to each route that writes, and checks the answer is the login redirect and nothing was written · **Recorded cases:** 1
+
+A login check written as a dependency often answers two ways: a normal request gets a 303 to the login
+page, an htmx call gets a 200 with `HX-Redirect`, so htmx loads the login page whole instead of swapping
+it into a box. When the two answers are of different classes (a `RedirectResponse` and a plain `Response`)
+and each route asks "is this a redirect?", the htmx answer is taken for the user and the route runs on.
+`HX-Request` is a header anyone can send, and a double-submit CSRF token is handed out by any page, so a
+route that never reads the user does its write for anyone. Test the type both answers share (or return
+one marker type), and test the refusal with the htmx header on every route that writes.
+
+```python
+# BAD: the htmx answer is a plain Response, so this lets it through
+if isinstance(user, RedirectResponse):
+    return user
+```
+
+```python
+from fastapi import Depends, Request
+from starlette.responses import RedirectResponse, Response
+
+
+async def get_web_user(request: Request) -> "User | Response":
+    user = await user_from_cookie(request)
+    if user is not None:
+        return user
+    if request.headers.get("HX-Request"):
+        answer = Response(status_code=200)
+        answer.headers["HX-Redirect"] = "/login"
+        return answer
+    return RedirectResponse("/login", status_code=303)
+
+
+async def edit(request: Request, user: "User | Response" = Depends(get_web_user)) -> Response:
+    if isinstance(user, Response):  # both answers are a Response; a User never is
+        return user
+    return await save_edit(request, user)
+```
