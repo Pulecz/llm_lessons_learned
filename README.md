@@ -1,6 +1,6 @@
 # llm_lessons_learned
 
-**What coding agents got wrong, as rules: more than 700 lessons for eight kinds of code, each with its reason and most with
+**What coding agents got wrong, as rules: more than 800 lessons for eight kinds of code, each with its reason and most with
 code that is wrong and code that is right.** It was vibecoded: pulec had it written by Claude Opus 5.5, Claude Opus 5.6,
 Claude Fable 5.1 and Claude Fable 5.2 (a few lessons by Fable 5, Opus 5, Opus 4.8 and Haiku 5.5), following
 [llm_slop_rules](https://git.pulec.foo/llm_slop_rules). No human wrote it line by line. Treat it as potentially wrong, with
@@ -29,7 +29,7 @@ Then paste this into the `CLAUDE.md` or `AGENTS.md` of your project, with the pa
   the lessons that match, and follow the rule, its reason and its code. Never read a folder whole.
 ```
 
-A lesson is about 1.7 kB of text, a list between 1 and 40 kB, the whole repo 1.3 MB: grep it, never load it.
+A lesson is about 1.5 kB of text, a list between 1 and 45 kB, the whole repo 1.7 MB: grep it, never load it.
 
 ## What a lesson looks like
 A title that is the rule, then the reason, then code. A block that starts with `BAD` is the code an agent wrote; the block

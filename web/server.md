@@ -313,6 +313,32 @@ type Card struct {
 }
 ```
 
+## A page without a Cache-Control header is shown from the browser's copy, unasked, for a tenth of its age: send `no-cache` with every page, and test a changed page from an old file
+
+**Applies:** http, nginx, firefox · **Caught by:** a browser test that opens a ten-day-old page, changes it on the server, comes back over a link and waits for the new text · **Recorded cases:** 1
+
+A static page with `Last-Modified` and no `Cache-Control` is not "uncached". The browser guesses how long its copy is
+good, usually a tenth of the page's age, and in that time a link to the page makes no request at all. A page that
+changes seldom is the worst case: ten days old, it stays wrong for a day. An `ETag` does not help, since nobody asks.
+`Cache-Control: no-cache` keeps the copy and asks each time; the server answers 304 without a body. A `<meta>` in
+the page does nothing for this, so the line belongs in the deployment text, and the test server reads its headers
+from there instead of holding its own list.
+
+```nginx
+# BAD: nothing said, so each browser decides alone
+add_header X-Content-Type-Options nosniff always;
+```
+
+```nginx
+# asks every time, 304 when nothing changed; a location with an add_header of its own repeats it
+add_header Cache-Control "no-cache" always;
+```
+
+```python
+# the test's page is as old as real pages are; without the header this test fails every time
+os.utime(page, (page.stat().st_mtime - 10 * 86400,) * 2)
+```
+
 ## A page is built in a buffer, then written: a template that fails half-way sends half a page with status 200, and Go logs a superfluous WriteHeader without naming the page
 
 **Applies:** go-template, http · **Caught by:** a handler test whose template fails half-way, expecting a 500 with no part of the page · **Recorded cases:** 1

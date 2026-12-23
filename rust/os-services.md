@@ -899,6 +899,26 @@ fn std_io_copy_moves_rchar_and_wchar() {
 }
 ```
 
+## A list of a process's children leaves living ones out: count it once two reads agree
+
+**Applies:** general · **Recorded cases:** 1
+
+`/proc/PID/task/TID/children` is walked child by child, and the lock is let
+go in between. When one ends in the middle, the kernel finds its place again
+by counting, and the child after it is left out. `/proc/PID/task` itself
+ends early in the same way when a thread ends. Read all lists of a process
+again until two reads in a row are equal (with a limit on the tries), and
+let nothing that is missing from one look reset a timer or end a watch.
+
+Two more moments in which a live process looks like another one:
+
+- Its name is the old one for a moment after `spawn` is back: the kernel
+  frees the parent before it sets the name. A test that looks a program up
+  by name waits until the program has answered something.
+- Its output is another file while bash runs `echo x >&2`: a builtin has no
+  process of its own, so the shell itself is redirected and put back. A
+  test that reads "x" and then compares `/proc/PID/fd/1` races with that.
+
 ## A helper child shares your process group: the terminal's Ctrl-C kills it before you can stop it
 
 **Applies:** rust · **Recorded cases:** 1
@@ -945,6 +965,38 @@ fn the_helper_leads_its_own_group_and_stops_on_stdin_close() {
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     assert_eq!(out.stdout, b"last\n");
+}
+```
+
+## One Ctrl-C reaches you twice, as your child's death and as your own signal: count signals where you take them
+
+**Applies:** rust · **Recorded cases:** 1
+
+A child left in the foreground group (a prompt, `pacman`, `git`) and its
+parent both get the terminal's SIGINT. The parent often learns of it first
+from the child's exit status; its own copy is still in the channel or the
+self-pipe. A clean-up that reads "a signal while I wait" as "the user
+insists" then kills at once, on the first Ctrl-C. The opposite fault sits
+beside it: a loop that drains the queue and keeps only the first signal
+loses the second one, and a stuck child lives until the time limit. Count
+every signal at the one place that takes it off the queue, hand the count to
+the clean-up, and when the interrupt is known from a child's status alone
+(count 0), take the next signal as the first.
+
+```rust
+/// How many further signals kill what still runs, once the run was
+/// interrupted and has taken `taken` signals off its queue. With none taken
+/// the interrupt is known from a child's status: the next may be the same one.
+pub fn signals_to_kill(taken: usize) -> usize {
+    2usize.saturating_sub(taken)
+}
+
+#[test]
+fn one_ctrl_c_leaves_time_and_two_kill() {
+    assert_eq!(signals_to_kill(0), 2); // its own copy is still queued
+    assert_eq!(signals_to_kill(1), 1);
+    assert_eq!(signals_to_kill(2), 0); // at once
+    assert_eq!(signals_to_kill(3), 0);
 }
 ```
 
@@ -1462,6 +1514,34 @@ fn git_branch(dir: &Path) -> Option<String> {
     };
     let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
     head.trim().strip_prefix("ref: refs/heads/").map(str::to_owned)
+}
+```
+
+## A program that hosts a terminal gives its child default signals: an ignored SIGINT is inherited through exec
+
+**Applies:** rust · **Caught by:** a pty test that starts the program through `sh -c 'trap "" INT HUP; exec "$@"'` and presses Ctrl+c · **Recorded cases:** 1
+
+`exec` resets caught signals to their default, but an ignored one stays ignored. A non-interactive shell starts
+what it runs with `&` with SIGINT and SIGQUIT ignored, `nohup` does it with SIGHUP, and a bash that finds a signal
+ignored at its start cannot even `trap` it. `std::process::Command` resets SIGPIPE and the signal mask, nothing
+else. So a program that opens a pty for a child (a multiplexer, a build runner, a test harness) sets the terminal
+signals to `SIG_DFL` in its `pre_exec`, as a terminal emulator does; without it Ctrl+c in the pane does nothing, and
+only for the users who started the program in an unusual way.
+
+```rust
+use std::os::unix::process::CommandExt;
+use std::process::Command;
+
+pub fn with_default_signals(command: &mut Command) -> &mut Command {
+    // SAFETY: signal(2) is async-signal-safe, and nothing else runs between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            for signal in [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGTSTP] {
+                libc::signal(signal, libc::SIG_DFL);
+            }
+            Ok(())
+        })
+    }
 }
 ```
 
@@ -2451,3 +2531,188 @@ dead. Where two instances can run, give each its own name (MPRIS's form is
 `org.mpris.MediaPlayer2.<app>.instance<pid>`), or ask without `ReplaceExisting` and handle
 `NameTaken`. Test a D-Bus service on a private bus (`dbus-run-session -- <the test>`), never on the
 session bus: there a test player shows in the desktop's widgets and can take the user's media keys.
+
+## A C library's static answer is shared by every thread that reaches it: find who calls it, and set what makes it skip the buffer
+
+**Applies:** general · **Seen on:** libXau 1.0.12, libpulse 17 · **Caught by:** AddressSanitizer on a small program that calls the function from six threads · **Recorded cases:** 1
+
+A function that returns `char *` without a buffer argument often owns one buffer for the process and frees and refills it
+with no lock. Your code may call it nowhere: libpulse asks xcb, xcb asks libXau, once per client, on the client's thread. Several
+players that start their sound together are several threads in it.
+
+The crash is somewhere else, in the allocator, and rare. Read the bytes of the pointer that failed as text: letters instead
+of an address name the string that was written into freed memory. Then show the write alone, under AddressSanitizer
+with only the suspect call in a loop; counting crashes shows nothing, since most such writes hurt nothing. If the function
+answers from the environment without its buffer, set that variable first thing in `main`, before any thread
+(`set_var` is unsafe once there are threads), to the very value the function would make, and keep the user's own.
+
+## A child for a folder that may be on a dead share goes there itself: `current_dir` can hold the parent
+
+**Applies:** rust · **Caught by:** reading what `spawn` waits for before running a user's check in the pane's folder · **Recorded cases:** 1
+
+`std::process::Command::spawn` learns of a failed exec through a pipe the child closes at exec. Everything the child
+does before that, `chdir` for `current_dir` among it, happens while the parent reads that pipe. When the folder lies
+on an NFS or sshfs share whose server is gone, `chdir` blocks in the kernel, and so does the caller: an async
+runtime's worker, or the UI thread. A timeout around the child's `wait` never starts.
+
+Let a shell go there: it is exec'd at once, `spawn` returns, and the timeout and the kill of its process group cover
+the `cd`. Pass the folder and the command as arguments, not inside the script's text. An exit code of its own (125)
+tells "no such folder" from the command's no.
+
+## A unix socket's path holds 107 bytes, and ssh's ControlPath needs 17 of them: measure the folder first
+
+**Applies:** general · **Caught by:** a test rig whose temp folder lies deep in the tree · **Recorded cases:** 1
+
+`sun_path` is 108 bytes with its NUL. A socket in the session's temp folder, under a test's temp folder, under a
+scratchpad, passes that quickly, and the error names the address, not the length. ssh makes a master's socket under
+the name with a random suffix of 17 bytes first and renames it, so its `ControlPath` has 90. Choose the folder by
+length: `$XDG_RUNTIME_DIR/NAME.XXXX`, then a temp folder, and say so when none is short enough.
+
+One login for many jobs is `ControlMaster=yes` and `ControlPersist`. With `ControlPersist=yes` the master outlives a
+program that crashed, a logged-in door left open. Give it a few seconds and keep one client open whose stdin is a pipe
+held by the program (`ssh -S SOCKET HOST cat`): when the program ends, however it ends, the pipe closes, the client
+goes, and the master a few seconds later.
+
+## Closing a locked file may not free its lock: a child being started holds a copy, so call `unlock()`
+
+**Applies:** general · **Recorded cases:** 1
+
+`File::try_lock` is `flock`: the lock belongs to the open file description, not to the handle. A `fork` copies every
+handle, and close-on-exec drops the copy only when the child reaches its exec. A lock given back by dropping the `File`
+stays taken for that moment whenever another thread is starting a program, and the next `try_lock` in the same process is
+refused as if another instance were at work. `unlock()` takes it off the description, whoever still holds a copy.
+
+```rust
+use std::fs::File;
+
+/// A file no other instance can take, given back by name.
+pub struct Locked(File);
+
+impl Locked {
+    /// `None` while another has it.
+    pub fn of(file: File) -> Option<Locked> {
+        file.try_lock().is_ok().then_some(Locked(file))
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        // Closed next anyway; a failure leaves what dropping alone would have.
+        self.0.unlock().ok();
+    }
+}
+
+#[test]
+fn a_copy_of_the_handle_does_not_keep_the_lock() {
+    let path = std::env::temp_dir().join(format!("locked-{}", std::process::id()));
+    let file = File::create(&path).unwrap();
+    let copy = file.try_clone().unwrap(); // what a forked child holds
+    drop(Locked::of(file).unwrap());
+    assert!(Locked::of(File::open(&path).unwrap()).is_some());
+    drop(copy);
+    std::fs::remove_file(&path).unwrap();
+}
+```
+
+The test needs no fork: `try_clone` makes the same second handle, every time.
+
+## A build of somebody else's code gets no desktop
+
+**Applies:** general · **Caught by:** a run that hung for minutes in a package's own tests · **Recorded cases:** 1
+
+A program that runs other people's builds and tests hands them its environment, the user's screen included. A test then
+opens a window, or runs a command whose name is something else on this machine, and waits for a click nobody knows of. A
+clean container has no screen, so the package's authors never saw it. Take `DISPLAY` and `XAUTHORITY` away. Set
+`WAYLAND_DISPLAY` to an empty text and do not unset it: unset, a client falls back to the socket `wayland-0`, which is
+often there. Do it in the one function every start goes through.
+
+```rust
+use std::process::Command;
+
+/// For whatever builds or tests code of somebody else.
+pub fn without_a_desktop(command: &mut Command) -> &mut Command {
+    command.env_remove("DISPLAY").env_remove("XAUTHORITY").env("WAYLAND_DISPLAY", "")
+}
+```
+
+## A rename that changes only the case finds itself in the way on a case-insensitive filesystem
+
+**Applies:** general · **Caught by:** reading the "target is free" check while writing a case mask · **Recorded cases:** 1
+
+The usual check before a rename is `symlink_metadata(target)`: there is something, so the name is taken. On vfat,
+exfat or an ext4 folder with casefold the lookup of `A.JPG` finds `a.jpg`, the very entry being renamed, and
+`renameat2(RENAME_NOREPLACE)` answers `EEXIST` for the same reason. Compare `(st_dev, st_ino)` of the two: equal, and
+not a second hard link (`st_nlink == 1`, or a folder), means it is the entry itself. Then go through a temporary name
+in the same folder, both steps without replacing. The undo of such a rename has the same trap.
+
+No card is needed for a test: `unshare -rm`, a tmpfs mounted with `casefold`, `chattr +F` on an empty folder in it,
+all without root.
+
+## A program that clears left-overs at its start takes a lock first: a crash's folder and one in use look the same, and only `File::try_lock` tells them apart
+
+**Applies:** general · **Caught by:** a test that starts the program twice on the same subject · **Recorded cases:** 1
+
+"There is a folder without its `ready` mark, so the last run crashed: remove it" is true until the program is started twice. Then the
+folder is the other one's work. Its age, a pid file and a look for processes all guess; an advisory lock does not: the kernel lets
+it go with the process, whatever ended it.
+
+```rust
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io;
+use std::path::Path;
+
+/// `None`: somebody else has it. Keep the file for as long as the subject is yours.
+pub fn hold(path: &Path) -> io::Result<Option<File>> {
+    let mut options = OpenOptions::new();
+    let file = options.read(true).write(true).create(true).truncate(false).open(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+```
+
+- Bind it to a name (`let _held = ...`), never to `_`, which drops it at once.
+- The lock file lies beside the folder that it protects: not in it, or clearing the folder clears the lock, and not in
+  `$XDG_RUNTIME_DIR`, or two programs with different state folders block each other over nothing.
+- Removing it at the end is a race: remove it while it is still locked, and after every `try_lock` compare device and inode of the open
+  file with the path's; if they differ, open again.
+- `truncate(false)`, and the pid is written only after the lock is there: a second start must not empty the first one's file.
+- Rust opens close-on-exec, so no child keeps the lock. A C or shell program next to it may: a `gpg` that had inherited devtools' lock
+  held a container for an hour after its parent was gone.
+
+## Work done as root in a user's folder never names a file by path twice: openat2, one O_PATH descriptor, reopen it
+
+**Applies:** Linux, any program with more rights than the owner of the files · **Caught by:** a spike that swaps a folder with a link while the copy runs · **Recorded cases:** 1
+
+Between `lstat` and `open`, or between two `open` calls of one tree walk, a process of the user can move a folder
+aside and put a link to `/etc` in its place. A copy, a delete or a chmod that walks by path then works on the other
+tree, as root. `O_NOFOLLOW` guards the last part of a path only.
+
+`openat2(dirfd, name, RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)` refuses a link in every part and any way out of `dirfd`.
+Open the entry first with `O_PATH`, look at its type on that descriptor (`fstat`), and reopen the same object under
+`/proc/self/fd/N` for reading: what was looked at is what is read, and a pipe or a device is never opened. New files
+are made with `O_EXCL` under a temporary name in the held folder and put in place with `renameat`. `RESOLVE_NO_XDEV`
+keeps a delete or a move out of a disk mounted inside.
+
+## Whether a filesystem keeps extended attributes is asked with getxattr: listxattr answers an empty list on FAT
+
+**Applies:** Linux · **Caught by:** a tag set on a disk without attributes · **Recorded cases:** 1
+
+`listxattr` on a filesystem without attributes returns zero bytes and success, the same as a file that has none, so
+code that asks it first takes a FAT stick for a place where attributes can be set. `getxattr` for any `user.` name
+tells them apart. A link refuses `user.` attributes with `EPERM` on every filesystem, and a full or read-only disk
+fails only at `setxattr`: the set is what counts, the question before it is for the display.
+
+## A FUSE server that dies answers two errnos: ECONNABORTED for the call on its way, ENOTCONN for every later one
+
+**Applies:** Linux · **Caught by:** one red row in 32 runs of a fault rig · **Recorded cases:** 1
+
+When the process behind a FUSE mount ends, the kernel aborts the requests it had already sent, and those callers get
+`ECONNABORTED` (`Software caused connection abort`). Calls made after that get `ENOTCONN`. A program that knows only
+the second takes the first for a problem of one file.
+
+It shows seldom: `write` returns the count of what got through before the abort, and the error only when that was
+nothing. A rig that kills the server after N bytes therefore meets it by luck. Kill it at the first WRITE of a file
+and it comes every time.

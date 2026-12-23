@@ -1,4 +1,4 @@
-# Python: 140 lessons
+# Python: 150 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -36,6 +36,7 @@ Written by a script from private notes; never edited here.
 ## Geometry
 
 - [Triangulate a polygon with constrained Delaunay: plain Delaunay ignores its outline](geometry.md#triangulate-a-polygon-with-constrained-delaunay-plain-delaunay-ignores-its-outline)
+- [Give a picture its corners before `gdal_translate -of AAIGrid`: without them the rows come out bottom first](geometry.md#give-a-picture-its-corners-before-gdal_translate--of-aaigrid-without-them-the-rows-come-out-bottom-first)
 
 ## Ingest
 
@@ -65,6 +66,9 @@ Written by a script from private notes; never edited here.
 - [Open a file in a tree another party wrote one name at a time, with `dir_fd` and `O_NOFOLLOW`](ingest.md#open-a-file-in-a-tree-another-party-wrote-one-name-at-a-time-with-dir_fd-and-o_nofollow)
 - [A pattern `X.*Y` searched in text a stranger wrote is quadratic: find X, then search Y from its end](ingest.md#a-pattern-xy-searched-in-text-a-stranger-wrote-is-quadratic-find-x-then-search-y-from-its-end)
 - [Read a staged file as `:0:PATH`: in `:PATH` a name that starts with a digit and a colon picks an index stage](ingest.md#read-a-staged-file-as-0path-in-path-a-name-that-starts-with-a-digit-and-a-colon-picks-an-index-stage)
+- [Never `split()` a whole file a stranger wrote: each word or line becomes an object, about 20 bytes for one of input](ingest.md#never-split-a-whole-file-a-stranger-wrote-each-word-or-line-becomes-an-object-about-20-bytes-for-one-of-input)
+- [Give a download a limit in bytes and one for its whole time: the `timeout` of urllib counts for one read of the socket](ingest.md#give-a-download-a-limit-in-bytes-and-one-for-its-whole-time-the-timeout-of-urllib-counts-for-one-read-of-the-socket)
+- [`re.I` takes four characters out of `[^\x00-\x7f]`: write both cases into the class instead](ingest.md#rei-takes-four-characters-out-of-x00-x7f-write-both-cases-into-the-class-instead)
 
 ## Interpreter
 
@@ -117,6 +121,7 @@ Written by a script from private notes; never edited here.
 - [A switch that turns off a check turns it off in the wrapped tool too: assert what the built command lacks](processes.md#a-switch-that-turns-off-a-check-turns-it-off-in-the-wrapped-tool-too-assert-what-the-built-command-lacks)
 - [A child's `ru_maxrss` starts at its parent's size: take a child's peak memory from GNU time, not from `os.wait4`](processes.md#a-childs-ru_maxrss-starts-at-its-parents-size-take-a-childs-peak-memory-from-gnu-time-not-from-oswait4)
 - [A preflight checks only what the run will use, and a tool it cannot run is a FAIL line](processes.md#a-preflight-checks-only-what-the-run-will-use-and-a-tool-it-cannot-run-is-a-fail-line)
+- [Until the imports are done, Ctrl-C ends the process at once](processes.md#until-the-imports-are-done-ctrl-c-ends-the-process-at-once)
 - [Two processes that replace one file each write their own temp file](processes.md#two-processes-that-replace-one-file-each-write-their-own-temp-file)
 - [A backup of private files is made private: `mkdir` and `tarfile` follow the umask, not the source's mode](processes.md#a-backup-of-private-files-is-made-private-mkdir-and-tarfile-follow-the-umask-not-the-sources-mode)
 - [Edit a file another program owns as text, proved by a parse-compare: `json.dumps` rewrites its floats and separators](processes.md#edit-a-file-another-program-owns-as-text-proved-by-a-parse-compare-jsondumps-rewrites-its-floats-and-separators)
@@ -129,8 +134,10 @@ Written by a script from private notes; never edited here.
 - [A sample's time is taken when its counter is read, not before the search for what to read](processes.md#a-samples-time-is-taken-when-its-counter-is-read-not-before-the-search-for-what-to-read)
 - [CPU used between two samples of a process tree: a child that ended brings its whole life into its parent's `cutime`](processes.md#cpu-used-between-two-samples-of-a-process-tree-a-child-that-ended-brings-its-whole-life-into-its-parents-cutime)
 - [Closing a child's pipe or pty after its exit: let the reader thread finish first, or the last output is lost](processes.md#closing-a-childs-pipe-or-pty-after-its-exit-let-the-reader-thread-finish-first-or-the-last-output-is-lost)
+- [A reader of a pty that also writes to it never waits in the write](processes.md#a-reader-of-a-pty-that-also-writes-to-it-never-waits-in-the-write)
 - [Closing a socket another thread reads: `shutdown()` first, then join the reader, then `close()`](processes.md#closing-a-socket-another-thread-reads-shutdown-first-then-join-the-reader-then-close)
 - [Who holds a file open, from `/proc/<pid>/fd`: resolve the path first, and read each link on its own](processes.md#who-holds-a-file-open-from-procpidfd-resolve-the-path-first-and-read-each-link-on-its-own)
+- [A build that writes a set of files also removes what left the set](processes.md#a-build-that-writes-a-set-of-files-also-removes-what-left-the-set)
 
 ## Source
 
@@ -138,6 +145,7 @@ Written by a script from private notes; never edited here.
 - [Keep ruff and mypy at zero: a backlog hides the error that matters](source.md#keep-ruff-and-mypy-at-zero-a-backlog-hides-the-error-that-matters)
 - [A module does nothing consequential at import: no `sys.exit`, no work at module scope](source.md#a-module-does-nothing-consequential-at-import-no-sysexit-no-work-at-module-scope)
 - [A script's exit code is `sys.exit(main())`: a bare `main()` drops every `return 3`](source.md#a-scripts-exit-code-is-sysexitmain-a-bare-main-drops-every-return-3)
+- [A Typer app called with `standalone_mode=False` returns its exit status: read the return value, and catch Typer's own errors, not Click's](source.md#a-typer-app-called-with-standalone_modefalse-returns-its-exit-status-read-the-return-value-and-catch-typers-own-errors-not-clicks)
 - [A system package's broken stub fails mypy in a project that never imports it: skip that module, stubs included](source.md#a-system-packages-broken-stub-fails-mypy-in-a-project-that-never-imports-it-skip-that-module-stubs-included)
 - [A star import can shadow a builtin: Limnoria's `from supybot.commands import *` replaces `any`, and the call fails with a bare `AssertionError`](source.md#a-star-import-can-shadow-a-builtin-limnorias-from-supybotcommands-import--replaces-any-and-the-call-fails-with-a-bare-assertionerror)
 
@@ -177,3 +185,5 @@ Written by a script from private notes; never edited here.
 - [A device's counter holds its last value while the device is off: test every state the device reports, and check a sum against the device's own total](testing.md#a-devices-counter-holds-its-last-value-while-the-device-is-off-test-every-state-the-device-reports-and-check-a-sum-against-the-devices-own-total)
 - [A synthetic load is measured at two sizes before the test that uses it counts: a driver or compiler drops work whose result nobody reads](testing.md#a-synthetic-load-is-measured-at-two-sizes-before-the-test-that-uses-it-counts-a-driver-or-compiler-drops-work-whose-result-nobody-reads)
 - [A check run before a commit reads the tree that commit will make, not HEAD: a new file is missing from HEAD until the commit the check was meant to stop](testing.md#a-check-run-before-a-commit-reads-the-tree-that-commit-will-make-not-head-a-new-file-is-missing-from-head-until-the-commit-the-check-was-meant-to-stop)
+- [A Bus error in a test that maps a file means a full disk or quota, often `/tmp`: look at the free space before the code, and reserve a mapped file with `posix_fallocate`](testing.md#a-bus-error-in-a-test-that-maps-a-file-means-a-full-disk-or-quota-often-tmp-look-at-the-free-space-before-the-code-and-reserve-a-mapped-file-with-posix_fallocate)
+- [A reference read through the reader under test agrees with its bug: read the expected values another way](testing.md#a-reference-read-through-the-reader-under-test-agrees-with-its-bug-read-the-expected-values-another-way)

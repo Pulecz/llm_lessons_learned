@@ -2,7 +2,7 @@
 
 ## A child that may prompt never runs on pipes
 
-**Applies:** terminal · **Recorded cases:** 1
+**Applies:** terminal · **Recorded cases:** 2
 
 A subprocess started with piped stdout and stderr has no terminal to ask on. Find every
 step that can prompt (sudo inside makepkg, a gpg pinentry, an ssh passphrase), do those
@@ -220,3 +220,50 @@ can hold any of them. Quoting is right for `sh -c` and wrong here, and `$'...'` 
 (after macros put names into it) for control characters other than a newline, and refuse it with the character named;
 do the same for a `cd` the program types by itself, and when that `cd` is refused do not run the command that waited for it,
 since it would run in the old folder. Bracketed paste is no cure: not every shell has it on, and a name can hold its end marker.
+
+## Ctrl+C in a program that has the terminal reaches the TUI too: catch it for that time, never ignore it
+
+**Applies:** terminal · **Caught by:** a pty test that presses Ctrl+C at a question of a program started by the TUI · **Recorded cases:** 1
+
+In raw mode Ctrl+C is a byte. The moment a TUI hands its terminal to a child in cooked mode, the terminal driver makes
+it SIGINT for every process of the foreground group, and a child started plainly is in the TUI's group. The child
+handles it (a pager stops following, ssh gives up the question); the TUI has the default action and dies, and the user
+is back at the shell with no word why.
+
+Install a handler that does nothing before the handover (SIGINT and SIGQUIT) and put the old action back after it. Do
+not use `SIG_IGN`: `exec` keeps an ignored signal ignored, so the child would no longer react to Ctrl+C at all. A
+handler is reset to the default by `exec`. The other way, a process group of its own for the child with `tcsetpgrp`,
+works too and costs the job-control code.
+
+## A TUI started with a pipe on stdin gives its children the terminal, not the pipe
+
+**Applies:** terminal · **Caught by:** vim's "Input is not from a terminal" when started from the TUI · **Recorded cases:** 1
+
+A TUI in a pipeline can still work: crossterm falls back to `/dev/tty` for keys, and the drawing can be sent there
+too. So it looks fine until it starts a program. An editor, a pager or a shell inherits fd 0 and fd 1, which are the
+pipe: vim warns and misbehaves, less shows a file and takes no keys. Open `/dev/tty` once at the start, `dup` the old
+stdin or stdout to a number of its own (close-on-exec) when the program needs its data or prints its answer there, and
+`dup2` the terminal over 0 and 1. Everything started later is right without knowing about it. A test for it needs a
+shell in the pty: `sh -c 'printf ... | app'`.
+
+## A terminal lent to a root command says whose system it changes and keeps a way out: hold the first Ctrl+C back with a word, name the process that ignores the second
+
+**Applies:** terminal · **Caught by:** a pty test with a stand-in for sudo that goes raw and reads Ctrl+C without obeying · **Recorded cases:** 1
+
+A TUI that lends its screen to `sudo something` shows the something's output and nothing of its own. Three things go wrong at once.
+The user cannot see which system is worked on: `pacman -Syu` for a build container looks exactly like one for the machine. Ctrl+C is
+passed on without a word, into the middle of an upgrade. And the TUI cannot signal a root process, so when that one hangs or
+ignores the signal there is no way back.
+
+- Lend the screen only when the command may ask something. If nothing can be asked but the password, keep the TUI's own screen,
+  lend it for the password alone, and show the output in a pane under a line that says whose system it is.
+- While root works and no question stands there, hold the first Ctrl+C back and say what it may leave; pass the second one on. At a
+  question or a password it goes through at once: there it is the way to say no.
+- The command shown for a process that does not stop must work: the first process of a pid namespace (`NSpid` in
+  `/proc/PID/status` ends in 1) drops every signal it does not handle, SIGTERM too, and needs `kill -9`. Run the printed command in a
+  test.
+- Say it when nothing moves after ten seconds, with the key that stops it, and name a wait for a lock (the last process is `flock`).
+  Two minutes are right for one quiet build among others, not for a single line that stands still.
+- Start a clock at the second. Whoever is still there after ten seconds is named with its number and `sudo kill PID`, the TUI takes
+  its screen back, and its quit key leaves at once.
+- Watch it for idleness as any other child: nothing written, no processor used for the idle time, said on the screen.

@@ -96,7 +96,7 @@ set -- dist/*.whl
 
 ## Entry points come from every directory on `sys.path`: isolate a test run from an installed copy with a venv, not `PYTHONPATH`
 
-**Applies:** python · **Seen on:** Python 3.14.7 · **Caught by:** a test that asserts the bare core loads no plugin, run on a host that has the package installed · **Recorded cases:** 3
+**Applies:** python · **Seen on:** Python 3.14.7 · **Caught by:** a test that asserts the bare core loads no plugin, run on a host that has the package installed · **Recorded cases:** 4
 
 Putting a fresh build first on `PYTHONPATH` wins imports, and nothing more.
 `importlib.metadata.entry_points()` reads every distribution on `sys.path`,

@@ -85,3 +85,46 @@ func page(w http.ResponseWriter, r *http.Request) { _ = tpl.ExecuteTemplate(w, "
 // The in-page swap fetches this and sets the aside's innerHTML: the wrapper and its hooks stay.
 func meta(w http.ResponseWriter, r *http.Request) { _ = tpl.ExecuteTemplate(w, "meta", load(7)) }
 ```
+
+## A slash in a templated style value comes out as ZgotmplZ and nothing fails: give the value from script or a class, and test the measured box
+
+**Applies:** go-template, css · **Seen on:** Go 1.27.5 · **Caught by:** a browser test that measures the box the style should shape; a render test that looks for `ZgotmplZ` in every page · **Recorded cases:** 1
+
+Go's html/template lets only plain values into a `style` attribute. A value with a slash (`aspect-ratio: 400 / 300`), a
+bracket or a quote could carry an address, so the engine writes `ZgotmplZ` in its place, with no error and status 200.
+The browser drops the declaration it cannot read and the page is laid out as if the line were not there. Set the value
+from the page's script, or pick a class; `template.CSS` lets it through only when no part of it comes from a person. A
+number alone passes, so `aspect-ratio: 1.3333` works too.
+
+```go
+package main
+
+import (
+	"html/template"
+	"os"
+)
+
+func main() {
+	t := template.Must(template.New("a").Parse(`<div style="aspect-ratio: {{.}}"></div>` + "\n"))
+	// BAD: <div style="aspect-ratio: ZgotmplZ"></div>
+	_ = t.Execute(os.Stdout, "400 / 300")
+	// GOOD: <div style="aspect-ratio: 1.3333"></div>
+	_ = t.Execute(os.Stdout, 1.3333)
+	// GOOD, for a value no person typed: <div style="aspect-ratio: 400 / 300"></div>
+	_ = t.Execute(os.Stdout, template.CSS("400 / 300"))
+}
+```
+
+## An icon placed with use on a page without the sprite draws nothing and nothing fails: the test asks every use for its symbol
+
+**Applies:** html, dom, playwright · **Seen on:** Chrome for Testing 151.0.7922.34 (playwright-go v0.6201.1), Go 1.27.5; Firefox not run · **Caught by:** a browser test that counts the `use` elements whose `href` finds no element, on every page the script runs on · **Recorded cases:** 1
+
+`<use href="#i-name">` points at a `<symbol>` in the same page. Where the page does not hold the sprite, the box of the
+icon stays, empty: no console line, no failed request, and a click on it still works. A script shared by several pages
+therefore needs the sprite on each of them, and only a test on each of them can tell.
+
+```ts
+// GOOD: 0 on every page that runs the script
+const undrawn = [...document.querySelectorAll(".rs use")]
+  .filter((u) => !document.querySelector(u.getAttribute("href")!)).length;
+```

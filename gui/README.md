@@ -1,4 +1,4 @@
-# Desktop user interfaces: 79 lessons
+# Desktop user interfaces: 89 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -27,6 +27,9 @@ Written by a script from private notes; never edited here.
 - [A view drawn inside another window's cell reads that window's state: ask your own host](egui.md#a-view-drawn-inside-another-windows-cell-reads-that-windows-state-ask-your-own-host)
 - [A locked egui_tiles layout answers the drag and resize hooks itself: both default to yes](egui.md#a-locked-egui_tiles-layout-answers-the-drag-and-resize-hooks-itself-both-default-to-yes)
 - [A card that rises under the pointer needs room over the first row: the tile clips at the grid's top](egui.md#a-card-that-rises-under-the-pointer-needs-room-over-the-first-row-the-tile-clips-at-the-grids-top)
+- [A click on a bar's own button takes the keyboard from its text field: say what happens to the field first](egui.md#a-click-on-a-bars-own-button-takes-the-keyboard-from-its-text-field-say-what-happens-to-the-field-first)
+- [Raw pointer events pass behind an open popup: what reads them itself holds still while one is up](egui.md#raw-pointer-events-pass-behind-an-open-popup-what-reads-them-itself-holds-still-while-one-is-up)
+- [A drag starts at `press_origin()`, and its last frame moves too](egui.md#a-drag-starts-at-press_origin-and-its-last-frame-moves-too)
 
 ## Frame pacing
 
@@ -57,11 +60,14 @@ Written by a script from private notes; never edited here.
 - [A grown window is not a zoom: decide the full decode against the window's fit copy](images-and-video.md#a-grown-window-is-not-a-zoom-decide-the-full-decode-against-the-windows-fit-copy)
 - [A part that needs a bigger copy than the cache keeps holds that copy itself](images-and-video.md#a-part-that-needs-a-bigger-copy-than-the-cache-keeps-holds-that-copy-itself)
 - [A texture drawn into a rect lands on whole pixels: a fractional rect resamples it by a shift per column](images-and-video.md#a-texture-drawn-into-a-rect-lands-on-whole-pixels-a-fractional-rect-resamples-it-by-a-shift-per-column)
+- [An embedded player's bar is one switch for several uses: list them all before the host turns it off](images-and-video.md#an-embedded-players-bar-is-one-switch-for-several-uses-list-them-all-before-the-host-turns-it-off)
 - [Several embedded players starting together can hang in a driver probe that fails: leave out a driver that cannot work](images-and-video.md#several-embedded-players-starting-together-can-hang-in-a-driver-probe-that-fails-leave-out-a-driver-that-cannot-work)
 - [An embedded player's position names the frame it queued: know which frame a render drew by construction](images-and-video.md#an-embedded-players-position-names-the-frame-it-queued-know-which-frame-a-render-drew-by-construction)
 - [An embedded player's default bindings move with its releases: the host owns the ones its users rely on](images-and-video.md#an-embedded-players-default-bindings-move-with-its-releases-the-host-owns-the-ones-its-users-rely-on)
 - [A picture that comes while the old one fades out goes over what is on screen: keep the fading layer at the alpha it reached](images-and-video.md#a-picture-that-comes-while-the-old-one-fades-out-goes-over-what-is-on-screen-keep-the-fading-layer-at-the-alpha-it-reached)
 - [A self-heal that judges by the picture must tell the content from the fault: check the other path on the same frames before switching](images-and-video.md#a-self-heal-that-judges-by-the-picture-must-tell-the-content-from-the-fault-check-the-other-path-on-the-same-frames-before-switching)
+- [A wide-colour picture turns the whole window wide: make the link before the window is on a screen, convert the host's own colours, leave the toolkit's marker colour alone](images-and-video.md#a-wide-colour-picture-turns-the-whole-window-wide-make-the-link-before-the-window-is-on-a-screen-convert-the-hosts-own-colours-leave-the-toolkits-marker-colour-alone)
+- [A foreign renderer in the host's OpenGL context gets the state its header asks for, before every call](images-and-video.md#a-foreign-renderer-in-the-hosts-opengl-context-gets-the-state-its-header-asks-for-before-every-call)
 
 ## Lifecycle
 
@@ -104,9 +110,13 @@ Written by a script from private notes; never edited here.
 - [A control is pressed in the default config first: a check that sets the mode where it works proves nothing for the default](testing.md#a-control-is-pressed-in-the-default-config-first-a-check-that-sets-the-mode-where-it-works-proves-nothing-for-the-default)
 - [A layout check runs on a build with the package's features: words in place of icons change every width](testing.md#a-layout-check-runs-on-a-build-with-the-packages-features-words-in-place-of-icons-change-every-width)
 - [Two windows are placed one after the other: floating the first makes the compositor stretch the second](testing.md#two-windows-are-placed-one-after-the-other-floating-the-first-makes-the-compositor-stretch-the-second)
+- [A command is checked by what the next key would hit: the selection it leaves, seen in the real window](testing.md#a-command-is-checked-by-what-the-next-key-would-hit-the-selection-it-leaves-seen-in-the-real-window)
+- [A wait that runs out says so, also when the check after it passes](testing.md#a-wait-that-runs-out-says-so-also-when-the-check-after-it-passes)
 
 ## View state
 
 - [Derive view state in one place; a refresh that must be called by hand has one writer](view-state.md#derive-view-state-in-one-place-a-refresh-that-must-be-called-by-hand-has-one-writer)
 - [An automatic rule never overwrites the user's own setting: keep it when taking over, give it back after](view-state.md#an-automatic-rule-never-overwrites-the-users-own-setting-keep-it-when-taking-over-give-it-back-after)
 - [A layout's shown tab is session state: remember it apart from the layout the user edits](view-state.md#a-layouts-shown-tab-is-session-state-remember-it-apart-from-the-layout-the-user-edits)
+- [A filter that follows typing holds still while a word is half typed, and knows "not known yet"](view-state.md#a-filter-that-follows-typing-holds-still-while-a-word-is-half-typed-and-knows-not-known-yet)
+- [A guess drawn over the user's files is looked at on a plain copy of them first](view-state.md#a-guess-drawn-over-the-users-files-is-looked-at-on-a-plain-copy-of-them-first)

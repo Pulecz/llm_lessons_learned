@@ -1,4 +1,4 @@
-# Rust: 186 lessons
+# Rust: 215 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -19,15 +19,19 @@ Written by a script from private notes; never edited here.
 - [A zbus method that waits holds every other call: make it `async` and await a thread's answer](async-tokio.md#a-zbus-method-that-waits-holds-every-other-call-make-it-async-and-await-a-threads-answer)
 - [A test's wait for an event has a deadline that fails it: an unbounded one hangs the run and names nothing](async-tokio.md#a-tests-wait-for-an-event-has-a-deadline-that-fails-it-an-unbounded-one-hangs-the-run-and-names-nothing)
 - [A future a library spawns cannot report a panic: note the event there, act on it on the main path](async-tokio.md#a-future-a-library-spawns-cannot-report-a-panic-note-the-event-there-act-on-it-on-the-main-path)
+- [Waiting for an event and handling it are two calls: `select!` may drop the first, never the second](async-tokio.md#waiting-for-an-event-and-handling-it-are-two-calls-select-may-drop-the-first-never-the-second)
+- [A debug build's big futures need more than the 2 MiB stack of a test or worker thread](async-tokio.md#a-debug-builds-big-futures-need-more-than-the-2-mib-stack-of-a-test-or-worker-thread)
 
 ## Code structure
 
 - [Split a long function where a part has one job and a name; a loop body that needs a struct to carry the loop's state stays inline](code-structure.md#split-a-long-function-where-a-part-has-one-job-and-a-name-a-loop-body-that-needs-a-struct-to-carry-the-loops-state-stays-inline)
+- [A big source file is split in two releases: moves first, proven by a text compare, then the long functions](code-structure.md#a-big-source-file-is-split-in-two-releases-moves-first-proven-by-a-text-compare-then-the-long-functions)
 - [A store that gains a second tenant gets a folder per tenant, not a filter: every uniqueness check and listing would need the filter](code-structure.md#a-store-that-gains-a-second-tenant-gets-a-folder-per-tenant-not-a-filter-every-uniqueness-check-and-listing-would-need-the-filter)
 - [A lazy global's initializer does no user-visible work: whichever thread touches it first decides when that work happens](code-structure.md#a-lazy-globals-initializer-does-no-user-visible-work-whichever-thread-touches-it-first-decides-when-that-work-happens)
 - [Insert a new item above the old item's doc comment and attributes, never just above its `fn`: they bind to whatever item comes next](code-structure.md#insert-a-new-item-above-the-old-items-doc-comment-and-attributes-never-just-above-its-fn-they-bind-to-whatever-item-comes-next)
 - [A field taken out of a struct for a borrow is gone for every helper called meanwhile: pass the helper what it needs](code-structure.md#a-field-taken-out-of-a-struct-for-a-borrow-is-gone-for-every-helper-called-meanwhile-pass-the-helper-what-it-needs)
 - [A memo's key names every input its value is computed from: a setting read inside is in the key or fixed before first use](code-structure.md#a-memos-key-names-every-input-its-value-is-computed-from-a-setting-read-inside-is-in-the-key-or-fixed-before-first-use)
+- [A property of an enum's variants is one method with a full `match`, not a `matches!` list where it is asked: a new variant then stops the build](code-structure.md#a-property-of-an-enums-variants-is-one-method-with-a-full-match-not-a-matches-list-where-it-is-asked-a-new-variant-then-stops-the-build)
 
 ## Config and ops
 
@@ -52,12 +56,14 @@ Written by a script from private notes; never edited here.
 - [A strict reader that keeps its own key list beside a serde struct drops a new field: round-trip every field set through it](config-and-ops.md#a-strict-reader-that-keeps-its-own-key-list-beside-a-serde-struct-drops-a-new-field-round-trip-every-field-set-through-it)
 - [A commit stages the Cargo.lock its own Cargo.toml resolves to: gate on `--locked`, or a stale lock passes](config-and-ops.md#a-commit-stages-the-cargolock-its-own-cargotoml-resolves-to-gate-on---locked-or-a-stale-lock-passes)
 - [Start cargo outside a tree you do not trust: every command, `cargo fetch` too, runs what its `.cargo/config.toml` names](config-and-ops.md#start-cargo-outside-a-tree-you-do-not-trust-every-command-cargo-fetch-too-runs-what-its-cargoconfigtoml-names)
+- [A "keep everything" pattern from the user is asked only about names the program does not write itself](config-and-ops.md#a-keep-everything-pattern-from-the-user-is-asked-only-about-names-the-program-does-not-write-itself)
 
 ## Databases
 
 - [The first WAL switch of a new SQLite file skips the busy timeout: retry it, and race first opens in a test](databases.md#the-first-wal-switch-of-a-new-sqlite-file-skips-the-busy-timeout-retry-it-and-race-first-opens-in-a-test)
 - [A migration reads the schema version inside the write transaction that applies it](databases.md#a-migration-reads-the-schema-version-inside-the-write-transaction-that-applies-it)
 - [An emptied SQLite table gives its ids again: AUTOINCREMENT when they are recorded elsewhere](databases.md#an-emptied-sqlite-table-gives-its-ids-again-autoincrement-when-they-are-recorded-elsewhere)
+- [Rows keyed by a file's path are moved where the program logs its file operations, not at each operation](databases.md#rows-keyed-by-a-files-path-are-moved-where-the-program-logs-its-file-operations-not-at-each-operation)
 
 ## Game engines
 
@@ -83,7 +89,9 @@ Written by a script from private notes; never edited here.
 - [A rebuild drops file capabilities: build the setcap'd binary only on purpose](os-services.md#a-rebuild-drops-file-capabilities-build-the-setcapd-binary-only-on-purpose)
 - [`/proc/PID/fdinfo` `pos` counts bytes only for regular files: check the target's type first](os-services.md#procpidfdinfo-pos-counts-bytes-only-for-regular-files-check-the-targets-type-first)
 - [Hooks on `vfs_read`/`vfs_write` miss in-kernel copies: diff against `/proc/PID/io` on every run](os-services.md#hooks-on-vfs_readvfs_write-miss-in-kernel-copies-diff-against-procpidio-on-every-run)
+- [A list of a process's children leaves living ones out: count it once two reads agree](os-services.md#a-list-of-a-processs-children-leaves-living-ones-out-count-it-once-two-reads-agree)
 - [A helper child shares your process group: the terminal's Ctrl-C kills it before you can stop it](os-services.md#a-helper-child-shares-your-process-group-the-terminals-ctrl-c-kills-it-before-you-can-stop-it)
+- [One Ctrl-C reaches you twice, as your child's death and as your own signal: count signals where you take them](os-services.md#one-ctrl-c-reaches-you-twice-as-your-childs-death-and-as-your-own-signal-count-signals-where-you-take-them)
 - [A FIFO a child must hold is close-on-exec: clear `FD_CLOEXEC` around that one spawn](os-services.md#a-fifo-a-child-must-hold-is-close-on-exec-clear-fd_cloexec-around-that-one-spawn)
 - [A child that outlives you goes in its own session: `setsid` in `pre_exec`, never with `process_group(0)`](os-services.md#a-child-that-outlives-you-goes-in-its-own-session-setsid-in-pre_exec-never-with-process_group0)
 - [A child's pipe closes before it is a zombie: after EOF, read `PF_EXITING`, never only `try_wait`](os-services.md#a-childs-pipe-closes-before-it-is-a-zombie-after-eof-read-pf_exiting-never-only-try_wait)
@@ -94,6 +102,7 @@ Written by a script from private notes; never edited here.
 - [A folder's mtime ignores writes into its files: re-stat the entries a watch event names](os-services.md#a-folders-mtime-ignores-writes-into-its-files-re-stat-the-entries-a-watch-event-names)
 - [A whole-second stamp cannot key a cache: trust an equal stamp only from a cache written in a later second](os-services.md#a-whole-second-stamp-cannot-key-a-cache-trust-an-equal-stamp-only-from-a-cache-written-in-a-later-second)
 - [Never run `git` in a folder the user only browses: its `.git/config` names programs git runs](os-services.md#never-run-git-in-a-folder-the-user-only-browses-its-gitconfig-names-programs-git-runs)
+- [A program that hosts a terminal gives its child default signals: an ignored SIGINT is inherited through exec](os-services.md#a-program-that-hosts-a-terminal-gives-its-child-default-signals-an-ignored-sigint-is-inherited-through-exec)
 - [A signal's default action skips every `Drop`: catch SIGHUP and SIGTERM and leave through the normal exit](os-services.md#a-signals-default-action-skips-every-drop-catch-sighup-and-sigterm-and-leave-through-the-normal-exit)
 - [A call that visits every mount hangs on one dead mount: find the file's own mount in the mount table as text](os-services.md#a-call-that-visits-every-mount-hangs-on-one-dead-mount-find-the-files-own-mount-in-the-mount-table-as-text)
 - [A buffer one thread allocates and another frees stays in the first thread's arena: recycle buffers through a spare list](os-services.md#a-buffer-one-thread-allocates-and-another-frees-stays-in-the-first-threads-arena-recycle-buffers-through-a-spare-list)
@@ -121,6 +130,16 @@ Written by a script from private notes; never edited here.
 - [A memory scope does not hold a tmux started inside it: read the cgroup of the process you meant to cap](os-services.md#a-memory-scope-does-not-hold-a-tmux-started-inside-it-read-the-cgroup-of-the-process-you-meant-to-cap)
 - [Reach a syscall through rustix, not raw libc: offer the safe wrapper first](os-services.md#reach-a-syscall-through-rustix-not-raw-libc-offer-the-safe-wrapper-first)
 - [A D-Bus name a second instance can take leaves the first with none: one name per instance, tests on a private bus](os-services.md#a-d-bus-name-a-second-instance-can-take-leaves-the-first-with-none-one-name-per-instance-tests-on-a-private-bus)
+- [A C library's static answer is shared by every thread that reaches it: find who calls it, and set what makes it skip the buffer](os-services.md#a-c-librarys-static-answer-is-shared-by-every-thread-that-reaches-it-find-who-calls-it-and-set-what-makes-it-skip-the-buffer)
+- [A child for a folder that may be on a dead share goes there itself: `current_dir` can hold the parent](os-services.md#a-child-for-a-folder-that-may-be-on-a-dead-share-goes-there-itself-current_dir-can-hold-the-parent)
+- [A unix socket's path holds 107 bytes, and ssh's ControlPath needs 17 of them: measure the folder first](os-services.md#a-unix-sockets-path-holds-107-bytes-and-sshs-controlpath-needs-17-of-them-measure-the-folder-first)
+- [Closing a locked file may not free its lock: a child being started holds a copy, so call `unlock()`](os-services.md#closing-a-locked-file-may-not-free-its-lock-a-child-being-started-holds-a-copy-so-call-unlock)
+- [A build of somebody else's code gets no desktop](os-services.md#a-build-of-somebody-elses-code-gets-no-desktop)
+- [A rename that changes only the case finds itself in the way on a case-insensitive filesystem](os-services.md#a-rename-that-changes-only-the-case-finds-itself-in-the-way-on-a-case-insensitive-filesystem)
+- [A program that clears left-overs at its start takes a lock first: a crash's folder and one in use look the same, and only `File::try_lock` tells them apart](os-services.md#a-program-that-clears-left-overs-at-its-start-takes-a-lock-first-a-crashs-folder-and-one-in-use-look-the-same-and-only-filetry_lock-tells-them-apart)
+- [Work done as root in a user's folder never names a file by path twice: openat2, one O_PATH descriptor, reopen it](os-services.md#work-done-as-root-in-a-users-folder-never-names-a-file-by-path-twice-openat2-one-o_path-descriptor-reopen-it)
+- [Whether a filesystem keeps extended attributes is asked with getxattr: listxattr answers an empty list on FAT](os-services.md#whether-a-filesystem-keeps-extended-attributes-is-asked-with-getxattr-listxattr-answers-an-empty-list-on-fat)
+- [A FUSE server that dies answers two errnos: ECONNABORTED for the call on its way, ENOTCONN for every later one](os-services.md#a-fuse-server-that-dies-answers-two-errnos-econnaborted-for-the-call-on-its-way-enotconn-for-every-later-one)
 
 ## State machines counters
 
@@ -142,6 +161,8 @@ Written by a script from private notes; never edited here.
 - [When an event log and a live process both tell a state, correct every way they can disagree](state-machines-counters.md#when-an-event-log-and-a-live-process-both-tell-a-state-correct-every-way-they-can-disagree)
 - [An event that can come for several reasons is read with its reason](state-machines-counters.md#an-event-that-can-come-for-several-reasons-is-read-with-its-reason)
 - [Assert what must hold where the state is made, not where it is read: a broken one lives for years and stops the program somewhere else](state-machines-counters.md#assert-what-must-hold-where-the-state-is-made-not-where-it-is-read-a-broken-one-lives-for-years-and-stops-the-program-somewhere-else)
+- [An answer that starts the next job closes the old job's channel, not the new one's: compare the handle polled with the one in place](state-machines-counters.md#an-answer-that-starts-the-next-job-closes-the-old-jobs-channel-not-the-new-ones-compare-the-handle-polled-with-the-one-in-place)
+- [A plan of several steps checks each one against the world the earlier steps leave](state-machines-counters.md#a-plan-of-several-steps-checks-each-one-against-the-world-the-earlier-steps-leave)
 
 ## Strings and input
 
@@ -160,6 +181,9 @@ Written by a script from private notes; never edited here.
 - [A shell completer gets the word as typed: take the quoting off before matching, and test it in a real shell](strings-and-input.md#a-shell-completer-gets-the-word-as-typed-take-the-quoting-off-before-matching-and-test-it-in-a-real-shell)
 - [Quoting a name for a shell is tested in every shell that may read it: fish reads a backslash inside single quotes](strings-and-input.md#quoting-a-name-for-a-shell-is-tested-in-every-shell-that-may-read-it-fish-reads-a-backslash-inside-single-quotes)
 - [An archive's layout is decided from what came out, never from its listing](strings-and-input.md#an-archives-layout-is-decided-from-what-came-out-never-from-its-listing)
+- [`base.join(name)` with an absolute `name` is `name`: a copy's target becomes its source](strings-and-input.md#basejoinname-with-an-absolute-name-is-name-a-copys-target-becomes-its-source)
+- [`$1_$2` in a regex replacement asks for a group called `1_`, and an unknown group is empty text](strings-and-input.md#1_2-in-a-regex-replacement-asks-for-a-group-called-1_-and-an-unknown-group-is-empty-text)
+- [Many words in much text: one pattern over the whole buffer finds the lines, the exact question is asked of those alone](strings-and-input.md#many-words-in-much-text-one-pattern-over-the-whole-buffer-finds-the-lines-the-exact-question-is-asked-of-those-alone)
 
 ## Terminal ui
 
@@ -196,6 +220,7 @@ Written by a script from private notes; never edited here.
 - [A boundary test that scans paths misses a glob import: count `use super::*` as reaching everything](testing-and-audits.md#a-boundary-test-that-scans-paths-misses-a-glob-import-count-use-super-as-reaching-everything)
 - [A value answered in place of a backend's is answered on every read path: test it where the two disagree](testing-and-audits.md#a-value-answered-in-place-of-a-backends-is-answered-on-every-read-path-test-it-where-the-two-disagree)
 - [A pty expect that takes any of several words consumes up to the last match: count every match it returns](testing-and-audits.md#a-pty-expect-that-takes-any-of-several-words-consumes-up-to-the-last-match-count-every-match-it-returns)
+- [A test ends every program it started in a `Drop` guard, or its failure never returns](testing-and-audits.md#a-test-ends-every-program-it-started-in-a-drop-guard-or-its-failure-never-returns)
 - [Undo a mutation with a fresh mtime: cargo keeps the build of a file that looks older than it](testing-and-audits.md#undo-a-mutation-with-a-fresh-mtime-cargo-keeps-the-build-of-a-file-that-looks-older-than-it)
 - [A mutant caught by a flaky rig proves nothing: loop the rig green first](testing-and-audits.md#a-mutant-caught-by-a-flaky-rig-proves-nothing-loop-the-rig-green-first)
 - [A test that parks a worker on a question answers before it asserts](testing-and-audits.md#a-test-that-parks-a-worker-on-a-question-answers-before-it-asserts)
@@ -217,3 +242,7 @@ Written by a script from private notes; never edited here.
 - [A port from a language with unbounded integers widens every product: "it cannot get that large" is an input nobody ran](testing-and-audits.md#a-port-from-a-language-with-unbounded-integers-widens-every-product-it-cannot-get-that-large-is-an-input-nobody-ran)
 - [A search by doubling or halving needs a test that stays true: walk the whole range once in a test](testing-and-audits.md#a-search-by-doubling-or-halving-needs-a-test-that-stays-true-walk-the-whole-range-once-in-a-test)
 - [A rig that writes gigabytes writes them to a disk and runs under a memory cap: /tmp and /dev/shm are RAM](testing-and-audits.md#a-rig-that-writes-gigabytes-writes-them-to-a-disk-and-runs-under-a-memory-cap-tmp-and-devshm-are-ram)
+- [A copied source tree builds into its own target folder: cargo gives both trees' crates the same file names](testing-and-audits.md#a-copied-source-tree-builds-into-its-own-target-folder-cargo-gives-both-trees-crates-the-same-file-names)
+- [`--message-format=json-render-diagnostics` leaves warnings out of the JSON: a gate that counts them counts none](testing-and-audits.md#--message-formatjson-render-diagnostics-leaves-warnings-out-of-the-json-a-gate-that-counts-them-counts-none)
+- [Work done as root is tested as root of a user namespace: `unshare -r` on the test binary, a folder of mode 0555](testing-and-audits.md#work-done-as-root-is-tested-as-root-of-a-user-namespace-unshare--r-on-the-test-binary-a-folder-of-mode-0555)
+- [Two runs of a rig that sweeps leftovers get a scratch folder each: the sweep takes a mount whose owner is not written down yet](testing-and-audits.md#two-runs-of-a-rig-that-sweeps-leftovers-get-a-scratch-folder-each-the-sweep-takes-a-mount-whose-owner-is-not-written-down-yet)

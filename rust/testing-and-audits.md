@@ -298,7 +298,7 @@ pub fn start_on_free_port<S>(
 
 ## Run the tests the way the package build runs them
 
-**Applies:** general · **Recorded cases:** 7
+**Applies:** general · **Recorded cases:** 8
 
 The package build runs the suite somewhere the session's gate never does:
 makepkg's `check()` runs `cargo test` on the user's terminal, in whichever
@@ -316,6 +316,9 @@ nothing loads) passes the value through `std::hint::black_box`: the optimized pr
 removes what nothing uses, and the test then measures an effect that never happened.
 A test that reads a file of the repo (a doc page, a fixture) reads only what the package's source tarball
 carries: a tarball built from a list of paths must name it, or the test fails in `check()` alone.
+The build folder is also deeper: `dist/src/<name>-<version>/target/tmp/<test>/` leaves no room for a unix socket,
+whose path holds 107 bytes, and pushes the words a terminal test looks for over the edge of a narrow screen. Sockets go into
+a short folder of their own (`std::env::temp_dir()` with the pid), and the gate builds the package once per packaging change.
 
 ```rust
 // BAD: release + test turns on both blocks
@@ -691,6 +694,30 @@ expect the words one at a time in the order the screen draws them. A `get(0)` th
 first match only (one header, its capture groups) is right as it is. To find such a flake,
 oversubscribe (see "Flaky under load" above) and log the stream (`expectrl::session::log`): the
 words in the log of a failed run show the program was right.
+
+## A test ends every program it started in a `Drop` guard, or its failure never returns
+
+**Applies:** general · **Recorded cases:** 1
+
+A `Child` that goes out of scope is not killed. A test that starts a helper and panics before its `wait()` leaves the
+helper running, and the helper has inherited the stdout of the tests: `cargo test | tail`, a CI step or a script that captures
+the output waits for the end of that pipe, which never comes. A green run cannot show it. Wrap the child at once:
+
+```rust
+/// Ends a program of the test when that ends, also when it fails.
+pub struct Ends(pub std::process::Child);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        drop(self.0.kill());
+        drop(self.0.wait());
+    }
+}
+```
+
+Break the code once and see that the test fails and returns. In the same pass look at files a test writes one after the other
+and the program sorts by time: within one tick of the kernel's clock (`CONFIG_HZ`, 1 ms at 1000) both times are equal, a tie-break hides a wrong order,
+and the test fails only on a loaded machine. Write them in the order the test expects.
 
 ## Undo a mutation with a fresh mtime: cargo keeps the build of a file that looks older than it
 
@@ -1169,7 +1196,7 @@ fn the_samples_go_with_their_test() {
 
 ## A process a test starts through a launcher is ended from a log it writes itself, by the test's `Drop`
 
-**Applies:** general · **Caught by:** none (`systemctl --user list-units` after the breakage runs) · **Recorded cases:** 2
+**Applies:** general · **Caught by:** none (`systemctl --user list-units` after the breakage runs) · **Recorded cases:** 3
 
 A test that starts a fake through the code under test (a launcher, `systemd-run`, a terminal
 the program opens) learns its pid only when the fake reports it, so it registers the pid with
@@ -1253,7 +1280,7 @@ fn a_fake_no_reaper_holds_ends_with_its_world() {
 
 ## A live check logs which binary it ran: an installed copy of the program answers for the new build
 
-**Applies:** general · **Recorded cases:** 1
+**Applies:** general · **Recorded cases:** 3
 
 When the program under test is also installed, a live check that finds it
 through `PATH` can run the installed one, and then passes or fails for the old
@@ -1357,3 +1384,54 @@ tmpfs: every file left there is memory taken from everyone until it is removed, 
 rig stopped half-way leaves its files each time. Put the files on a disk (`target/<rig>`), let the rig refuse a tmpfs by
 itself (`statfs`, type `0x01021994`), start it under `systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0`
 (tmpfs pages it writes count too), and measure what is left after its first run, not after the last.
+
+## A copied source tree builds into its own target folder: cargo gives both trees' crates the same file names
+
+**Applies:** rust · **Recorded cases:** 1
+
+A mutation run copies the sources aside, breaks the copy, and points `CARGO_TARGET_DIR` at the real tree's `target/` to
+save the build of the dependencies. The workspace's own crates then have the same file names from both trees, so the
+broken library overwrites the good one, and the real tree's next build can link it: right tests fail in code nobody
+touched. Give each copy, and each parallel lane, a target folder of its own. The first run pays for the dependencies once;
+later runs keep the folder.
+
+## `--message-format=json-render-diagnostics` leaves warnings out of the JSON: a gate that counts them counts none
+
+**Applies:** rust · **Caught by:** the release check, red on a warning that three green gates had passed · **Recorded cases:** 1
+
+A gate script wants both: the test binaries' paths from cargo's JSON, and readable compile errors in its log.
+`json-render-diagnostics` gives that, by taking every diagnostic out of the JSON and drawing it on stderr. A counter
+of `"reason": "compiler-message"` lines with level `warning` then stays at zero for ever. Count the text: lines that
+start with `warning: `, without cargo's own "generated 1 warning" summary. Cargo repeats the warnings of an unchanged
+crate, so a cached build shows them too. The other way is `--message-format=json` and printing `message.rendered`
+yourself when the build fails.
+
+What let it live was the self-test: it fed the parser a JSON line written by hand, in the shape the author expected. A
+parser of another tool's output is tested on that tool's output: a crate with one unused import, compiled with the
+gate's own flags, takes a third of a second.
+
+## Work done as root is tested as root of a user namespace: `unshare -r` on the test binary, a folder of mode 0555
+
+**Applies:** Linux · **Caught by:** planning tests for a helper started through sudo · **Recorded cases:** 1
+
+In a user namespace with one mapped user, root has root's rights over the files of that user: it writes into a folder
+of mode 0555, and sets setuid bits. Files of other users stay out of reach, so the test shows the way past a missing
+permission bit, not past another owner. The outer half of the test makes a tempdir and runs `unshare -r <current_exe>
+--exact <test name>` with the folder in a variable; the inner half sees the variable and does the work. Check that the
+inner run says "1 passed": a wrong test name passes with nothing run.
+
+The outer half opens the read-only folders again before the tempdir is dropped. A tempdir cannot empty a folder
+without the write bit, says nothing, and stays in /tmp.
+
+## Two runs of a rig that sweeps leftovers get a scratch folder each: the sweep takes a mount whose owner is not written down yet
+
+**Applies:** general · **Caught by:** reading the other run's log · **Recorded cases:** 1
+
+A rig that cleans up after killed runs decides by a record: this mount belongs to pid N, N is gone, remove it. Between
+the mount and the write of the record there is a moment with a mount and no record. Two runs started together meet in
+it.
+
+Worse than the red row is what it says: with A and B started in the same order every time, the same one loses, and "3
+of 32 against 0 of 32" reads as a proof against that build. Before believing an A/B count, look for the other run's
+hand in it: grep both logs for what the sweep prints. Then give each run its own folder, or write the record before
+the thing it guards.

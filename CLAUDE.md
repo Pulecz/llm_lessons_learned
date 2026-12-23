@@ -12,7 +12,7 @@ read `DESIGN.md` sections 1-3 and the open questions ledger, `JOURNAL.md` (newes
 ## Project
 What coding agents got wrong, as rules with their reason and code, for eight kinds of code; the public copy of the owner's
 private notes. For anyone who has an agent write code. Never a course, a style guide, a program or a plugin.
-**Status (2026-12-23):** the first version is written, its examples free to copy (D-008); the push waits on auditer's review
+**Status (2026-12-23):** the first version is written, its examples free to copy (D-008), the lessons synced (0002); the push waits on auditer's review
 (T-002).
 
 ## Self-test (before the first edit of a session)

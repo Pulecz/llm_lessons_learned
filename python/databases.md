@@ -276,9 +276,13 @@ service user, a container's user) fails every search with `ValueError: Failed to
 Lockfile: IoError(Os { code: 13, kind: PermissionDenied, ... }). None` when the lock is
 0644 or the directory 0755. Opening the index object lazily hides it until the first
 search, so a start-up check that opens the rest of the store passes. When you copy an
-index for another user, leave its lock files behind and make each meta lock 0666 in the
-copy (the writer lock is not taken by a reader); check the mode as the serving host sees
-it, and exercise a search in the read-back.
+index for another user, leave its lock files behind and make each meta lock in the copy
+0660, owned by a group that both the copying user and the service's user are in: `chgrp`
+the lock, or make the copy's directory setgid with that group before the copy (the writer
+lock is not taken by a reader). Not 0666, nor 0664: any local user who can open the lock,
+for reading is enough, can hold it, and every search waits until they let go. Check the
+mode and the group as the serving host sees them, and exercise a search as the service's
+user in the read-back.
 
 ```python
 # BAD: copies the source's lock files with the copier's umask; another user cannot search
@@ -287,18 +291,42 @@ for rel in files:  # every file under tantivy/, locks included
 ```
 
 ```python
+import grp
+import os
+import shutil
+import stat
+import tempfile
+from pathlib import Path
+
+
 def is_lock(path: Path) -> bool:
     """tantivy's lock files: made by whoever opens the index, never data to copy."""
     return path.name.startswith(".tantivy-") and path.name.endswith(".lock")
 
-for rel in (f for f in files if not is_lock(f)):
-    shutil.copyfile(source / rel, target / rel)
-for index in ("titles", "persons"):
-    lock = target / "tantivy" / index / ".tantivy-meta.lock"
-    lock.touch(exist_ok=True)
-    os.chmod(lock, 0o666)  # the reader opens it for writing, as the service's user
-    if stat.S_IMODE(lock.stat().st_mode) != 0o666:
-        raise RuntimeError(f"{lock} is not 0666")
+
+def copy_index(source: Path, target: Path, group: str) -> None:
+    """Copy one index for a service; the copying user and the service's are both in `group`."""
+    target.mkdir(parents=True)
+    for f in source.iterdir():
+        if not is_lock(f):
+            shutil.copyfile(f, target / f.name)
+    lock = target / ".tantivy-meta.lock"
+    lock.touch(mode=0o660)
+    shutil.chown(lock, group=group)  # needs no root: the lock's owner is in the group
+    os.chmod(lock, 0o660)  # the umask took the group's write bit; the reader needs it
+    st = lock.stat()
+    if stat.S_IMODE(st.st_mode) != 0o660 or st.st_gid != grp.getgrnam(group).gr_gid:
+        raise RuntimeError(f"{lock} is not 0660 with group {group}")
+
+
+with tempfile.TemporaryDirectory() as d:
+    source, target = Path(d, "built"), Path(d, "copy")
+    source.mkdir()
+    for name in ("meta.json", ".tantivy-meta.lock", ".tantivy-writer.lock"):
+        (source / name).touch()
+    copy_index(source, target, grp.getgrgid(os.getgid()).gr_name)  # yours: the shared group
+    assert sorted(p.name for p in target.iterdir()) == [".tantivy-meta.lock", "meta.json"]
+print("ok")
 ```
 
 ## Order a list down to a unique key when two code paths must return it equal

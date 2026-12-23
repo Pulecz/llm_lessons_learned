@@ -127,7 +127,7 @@ so the control also needs `min-width: 0`, and the label `max-width: 100%`.
 
 ## A page's own class names take a prefix the shared stylesheet does not use: grep for it first
 
-**Applies:** css · **Seen on:** Firefox 160.0, Chrome for Testing 151.0.7922.34 · **Caught by:** a browser test that compares each picture's box with the picture's own shape and fails on any card text wider than its card (`scrollWidth > clientWidth`) · **Recorded cases:** 2
+**Applies:** css · **Seen on:** Firefox 160.0, Chrome for Testing 151.0.7922.34 · **Caught by:** a browser test that compares each picture's box with the picture's own shape and fails on any card text wider than its card (`scrollWidth > clientWidth`) · **Recorded cases:** 3
 
 A class name is global: a page's own `<style>` and the shared stylesheet both style every element
 that carries it. When a new page reuses a name another feature already styles, the rules merge: each
@@ -388,7 +388,7 @@ td { overflow-wrap: anywhere; }      /* a long name narrows its column, not the 
 
 ## A bare hidden attribute loses to any display rule: re-assert [hidden] for that class, and check the computed display in a browser
 
-**Applies:** css · **Seen on:** Chromium of playwright-go; a probe here on Firefox 161.0 and Chromium 158.0.8127.88 · **Caught by:** a real-browser test that reads the element's computed `display` or `checkVisibility()` · **Recorded cases:** 2
+**Applies:** css · **Seen on:** Chromium of playwright-go; a probe here on Firefox 161.0 and Chromium 158.0.8127.88 · **Caught by:** a real-browser test that reads the element's computed `display` or `checkVisibility()` · **Recorded cases:** 3
 
 The `hidden` attribute hides an element only through the browser's own stylesheet, `[hidden] { display:
 none }`. Any author rule that sets `display` on the element's class (`display: flex` on a bar) is more
@@ -597,4 +597,23 @@ export function fitDistance(radius, fovDeg, aspect) {
   const halfH = Math.atan(Math.tan(halfV) * aspect);
   return radius / Math.sin(Math.min(halfV, halfH));
 }
+```
+
+## A state's colour loses to the column's: a rule for a cell in a state names everything the column's rule names, and a browser test compares the two states
+
+**Applies:** css · **Caught by:** a browser test that reads the computed `color` of the same cell in two states and requires them to differ · **Recorded cases:** 1
+
+`table.issues td:nth-child(2)` paints a column and weighs a class, a pseudo-class and two elements.
+`.closed > td:nth-child(2)`, written below it to mute a closed row, weighs one element less, so it never
+wins, and being later in the file does not help. The rest of the row mutes as meant, which hides the one cell that does
+not. Write the state's rule as the column's rule plus the state: `table.issues .closed > td:nth-child(2)`.
+
+```css
+/* BAD: (0,2,1) loses to table.issues td:nth-child(2), (0,2,2) */
+.closed > td:nth-child(2) { color: var(--muted); }
+```
+
+```css
+/* GOOD: (0,3,2) */
+table.issues .closed > td:nth-child(2) { color: var(--muted); }
 ```

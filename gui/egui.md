@@ -478,3 +478,34 @@ for row in rows {
 ```
 
 No GOOD block: the fix is `let mut y = LIFT;` in the grid's layout, which needs the grid around it.
+
+## A click on a bar's own button takes the keyboard from its text field: say what happens to the field first
+
+**Applies:** egui · **Seen on:** egui 0.38.1 · **Caught by:** a test that types a word, clicks a button of the same bar, and types on · **Recorded cases:** 1
+
+A bar with a text field and buttons (a filter, a search) has two hands on one state. egui takes the focus from a
+`TextEdit` at a press anywhere else, the bar's own buttons included, and `lost_focus()` is true in the very frame
+in which the button says `clicked()`. So the field's "done" handler hands in the old text beside the button's
+change, and what is typed next goes to the application's keys. Collect what the frame wants in one `Option` and
+let the first answer stand; when the press was inside the bar, ask the focus back. Put the text cursor behind
+what the button wrote, with a blank, so that the next letters start a word of their own.
+
+## Raw pointer events pass behind an open popup: what reads them itself holds still while one is up
+
+**Applies:** egui · **Seen on:** egui 0.38.1 · **Caught by:** a test that opens a menu over the content, clicks beside it, and checks that the content did nothing · **Recorded cases:** 1
+
+egui's own widgets are covered by a popup's layer. Code that reads `ctx.input(|i| i.events ...)` is not: a video player
+that gets every button and every move handed on, a canvas with its own drag. The press that closes the menu reaches it as
+an ordinary click. Ask once a frame, before the events are handed on, whether a menu is up (`Popup::is_any_open`), and
+hand on nothing then, the frame of the closing click included. A menu also remembers the item it was opened on and closes when
+another takes its place (a slideshow's next picture, a video's end), or its "move to trash" acts on something nobody
+clicked.
+
+## A drag starts at `press_origin()`, and its last frame moves too
+
+**Applies:** egui · **Seen on:** egui 0.38.1 · **Caught by:** a drag of a virtual pointer in few steps, its result compared with where the button went down and up · **Recorded cases:** 1
+
+`drag_started()` comes only after the pointer has gone egui's click distance, so the pointer's place in that frame is
+already past the corner the user pressed on. And in the frame of `drag_stopped()` the pointer can have moved once more,
+while `dragged()` is false. Take the start from `ctx.input(|i| i.pointer.press_origin())` and run the same code for
+`dragged() || drag_stopped()`. By hand the error is a few pixels and is taken for a shaky hand; a crop says it in numbers.

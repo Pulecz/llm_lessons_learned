@@ -1180,3 +1180,144 @@ func Run(ctx context.Context, db *sql.DB, ids []int64, read func(int64) (string,
 	return flush()
 }
 ```
+
+## Put a JSON id list first with CROSS JOIN: with statistics SQLite can walk the whole list once per row of the big table
+
+**Applies:** go · **Seen on:** github.com/mattn/go-sqlite3 v1.14.52 (SQLite 3.53.4) · **Recorded cases:** 1
+
+Passing ids as one JSON parameter (`FROM json_each(?) j JOIN members ON members.group_id = j.value`) reads as "for each
+id". The planner is free to turn it round, and it does so when the statistics say the id finds many rows and a GROUP BY
+or ORDER BY starts with the joined column: it walks the big table in that order and, for each row, the whole list, since
+a virtual table has no index on its value. Rows times ids. `CROSS JOIN` keeps the written order in SQLite and changes
+nothing else. The plan names the fault: `SCAN j VIRTUAL TABLE` stands under another loop.
+
+```go
+// BAD: once ANALYZE has seen large groups, the list is walked for every member
+q := "SELECT gm.group_id, m.width, COUNT(*) FROM json_each(?) j JOIN members gm ON gm.group_id = j.value" +
+	" JOIN media m ON m.id = gm.media_id GROUP BY gm.group_id, m.width"
+```
+
+```go
+// Package sizes reads how the files of some groups are sized.
+package sizes
+
+// SizesSQL counts the files of each listed group by width. CROSS JOIN keeps the
+// list outermost; with JOIN the planner may walk it once per member.
+const SizesSQL = "SELECT gm.group_id, m.width, COUNT(*) FROM json_each(?) j CROSS JOIN members gm ON gm.group_id = j.value" +
+	" JOIN media m ON m.id = gm.media_id GROUP BY gm.group_id, m.width"
+```
+
+```go
+// file: sizes_test.go
+package sizes
+
+import (
+	"database/sql"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+func TestSizesWalksTheListFirst(t *testing.T) {
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, s := range []string{
+		"CREATE TABLE media(id INTEGER PRIMARY KEY, width INTEGER)",
+		"CREATE TABLE members(group_id INTEGER, media_id INTEGER, PRIMARY KEY(group_id, media_id))",
+		"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 7500) INSERT INTO media SELECT i, i%7 FROM n",
+		"INSERT INTO members SELECT id/150, id FROM media",
+		"ANALYZE", // the statistics that turn the plain JOIN round
+	} {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var id, parent, unused int
+	var first string
+	if err := db.QueryRow("EXPLAIN QUERY PLAN "+SizesSQL, "[1,2,3]").Scan(&id, &parent, &unused, &first); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(first, "VIRTUAL TABLE") {
+		t.Errorf("the first loop is %q, want the list", first)
+	}
+}
+```
+
+## Triggers that keep rows equal start each other: every insert in them takes OR IGNORE
+
+**Applies:** go · **Seen on:** github.com/mattn/go-sqlite3 v1.14.52 (SQLite 3.53.4) · **Caught by:** a test with three rows in the set, then a few hundred random changes compared after each one · **Recorded cases:** 1
+
+A trigger that copies a row to the others of its set is itself a change. SQLite does not let a trigger start itself
+(`recursive_triggers` is off), but the UPDATE trigger starts the INSERT trigger, and both try to write the same row: the
+second one fails on the primary key and takes the person's statement down with it. `INSERT OR IGNORE` in every trigger
+body makes "already there" an answer. A set of two never shows it: the third row is where two paths meet.
+
+```go
+// BAD: with three files in a set the second trigger meets a row the first one made
+trigger := "CREATE TRIGGER share AFTER INSERT ON file_tags BEGIN INSERT INTO file_tags SELECT ... ; END"
+```
+
+```go
+// Package share keeps the tags of the files of one set equal.
+package share
+
+// Schema puts a tag that one file of a set gets on all of them, for an insert and for a changed row.
+var Schema = []string{
+	"CREATE TABLE sets(file INTEGER PRIMARY KEY, id INTEGER)",
+	"CREATE TABLE file_tags(file INTEGER, tag INTEGER, PRIMARY KEY(file, tag))",
+	"CREATE TRIGGER share_new AFTER INSERT ON file_tags BEGIN " + toTheOthers + " END",
+	"CREATE TRIGGER share_changed AFTER UPDATE ON file_tags BEGIN " + toTheOthers + " END",
+}
+
+const toTheOthers = "INSERT OR IGNORE INTO file_tags(file, tag) SELECT o.file, NEW.tag FROM sets s" +
+	" JOIN sets o ON o.id = s.id AND o.file <> s.file WHERE s.file = NEW.file;"
+```
+
+```go
+// file: share_test.go
+package share
+
+import (
+	"database/sql"
+	"path/filepath"
+	"testing"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+func TestThreeFilesShare(t *testing.T) {
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	steps := append([]string{}, Schema...)
+	steps = append(steps, "INSERT INTO sets VALUES(1, 1), (2, 1), (3, 1)",
+		"INSERT INTO file_tags VALUES(1, 7)", "UPDATE file_tags SET tag = 8 WHERE file = 1")
+	for _, s := range steps {
+		if _, err := db.Exec(s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	var n int
+	if err := db.QueryRow("SELECT COUNT(*) FROM file_tags WHERE tag = 8").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 3 {
+		t.Errorf("tag 8 is on %d files, want all three", n)
+	}
+}
+```

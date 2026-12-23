@@ -76,7 +76,7 @@ edges).
 
 ## A form that posts and comes back to the same page puts the person back where they were
 
-**Applies:** html, dom · **Recorded cases:** 3
+**Applies:** html, dom · **Recorded cases:** 4
 
 A plain form whose server answers "go back to this page" (post, redirect, get) gives the browser a new load of
 that address, and a new load starts at the top. The browser restores the scroll only for a reload or the back
@@ -96,6 +96,11 @@ more a turn after it.
 
 What the person opened by hand is part of where they were: a section shown, a fold opened. Note which ones were
 open before the form goes, and open them again on the load that comes back.
+
+When the action changes the very value the list is ordered by, the acted-on row moves, often far down, and
+following it takes the person away from the rows they were working through. Note the row after it as well, and on
+load compare where the two stand: if the next row is now above the acted-on one, the next row goes to the noted
+height; if not, the acted-on row does.
 
 ```html
 <!-- BAD: the form posts, the server redirects back, the page opens at its top -->
@@ -146,6 +151,14 @@ if (place && Date.now() - place.at < 60_000) {
   back();
   addEventListener("load", () => { back(); setTimeout(back, 0); });
 }
+```
+
+```js
+// ids: the acted-on row's; next: the row after it; placeOf: a row's index on the page now, -1 when gone
+const own = ids.find((id) => placeOf(id) >= 0), after = next.find((id) => placeOf(id) >= 0);
+const target = own === undefined ? after
+  : after === undefined ? own
+  : placeOf(after) < placeOf(own) ? after : own; // it sank below the next one: stay with the next one
 ```
 
 ## A form whose action fails comes back to its own page, the error beside the form, never a bare error response
@@ -375,6 +388,34 @@ export function engineState<T>(load: () => Promise<T>) {
 }
 ```
 
+## A fetch is over when its body is read: read the body inside the try, and never turn a failed read into an empty object
+
+**Applies:** dom · **Seen on:** Chromium 159 · **Caught by:** a browser test that gives up a request between the headers and the body, and a check that the console is empty · **Recorded cases:** 1
+
+`await fetch(...)` returns at the headers. The body is still on its way, and an abort or a
+broken line then rejects `r.json()`, not `fetch`. A common one-liner hides that:
+`const answer = await r.json().catch(() => ({}))`, meant for error pages without JSON, turns
+"given up" and "broken off" into a good answer with nothing in it, with `r.ok` true. Read the
+body in the same `try` as the `fetch`, decide by `Content-Type` whether it is JSON, and let
+every other failure through.
+
+```ts
+// BAD
+const r = await fetch(path, { signal }); // an abort after this line is not seen here
+const answer = await r.json().catch(() => ({})); // {} for an abort, for a broken line, for an HTML error page
+```
+
+```ts
+export async function ask(path: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  const r = await fetch(path, { signal });
+  const raw = await r.text(); // rejects on an abort or a broken line: the caller must see it
+  const json = r.headers.get("Content-Type")?.includes("json");
+  const answer = json ? JSON.parse(raw) : {};
+  if (!r.ok) throw new Error(String(answer.error ?? `the server answered ${r.status}`));
+  return answer;
+}
+```
+
 ## A Copy button catches a refused clipboard write and says so: writeText rejects without a click behind it
 
 **Applies:** dom, firefox, chromium · **Seen on:** Chromium 154 (the app); a probe here on Firefox 161.0 and Chromium 158.0.8127.88 · **Caught by:** a browser test that denies the clipboard and reads the button · **Recorded cases:** 1
@@ -536,7 +577,7 @@ export class Slideshow {
 
 ## Every view of a list takes its ids and order from one query: the address plus the page's scope, a random order pinned by a seed in the address, and the action says what it will play
 
-**Applies:** http, dom · **Caught by:** a test that opens the page bare, scoped by its path and in random order, and compares the ids of every view with the grid's · **Recorded cases:** 1
+**Applies:** http, dom · **Caught by:** a test that opens the page bare, scoped by its path and in random order, and compares the ids of every view with the grid's · **Recorded cases:** 2
 
 A list page has more views than the grid: its pager, a lightbox, a detail page's queue, "play all" in another
 player, "apply to all matching", a saved search. Each asks the server for the list's ids. When one of them

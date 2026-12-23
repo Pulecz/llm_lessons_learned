@@ -105,7 +105,7 @@ func OwnHost(port int, next http.Handler) http.Handler {
 
 ## A rate limit in front of basic auth counts the 401s: size its burst from a counted first load behind the gate
 
-**Applies:** http, firefox, chromium · **Caught by:** a counted first load behind the gate, with every request's status · **Recorded cases:** 1
+**Applies:** http, firefox, chromium · **Caught by:** a counted first load behind the gate, with every request's status · **Recorded cases:** 2
 
 After a 401, a browser sends the credentials ahead only to paths at or below the page's own directory
 (RFC 7617, section 2.2). A page at `/room/x/` whose scripts and stylesheets sit at `/`
@@ -116,6 +116,13 @@ whose form needs its scripts never shows it. Count a first load behind the gate,
 and size the burst (and `limit_conn`, which counts each HTTP/2 stream) from that count, with room for a
 second visitor behind the same address.
 
+A page with more pictures than any sane burst (a gallery, a long list without `loading="lazy"`) needs the other
+kind of limit: `delay=N` in place of `nodelay` serves the first N at once and makes the rest wait, so nothing
+is refused below the burst. Size that burst for two HTTP/2 connections, not one: a browser holds up to 128
+requests open on a connection, nginx closes a connection after `keepalive_requests` (1000), and the browser opens the
+next while the first drains. 2 x 128 + N is the most one browser has waiting. Below that the page does not lose a
+few pictures but all the rest: a refusal comes back at once, so the browser sends the next request at once.
+
 ```nginx
 # BAD: sized for the page's own files; the first load's 401s spend the same burst
 limit_req zone=general burst=20 nodelay;
@@ -123,6 +130,7 @@ limit_req zone=general burst=20 nodelay;
 
 ```nginx
 limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=gallery:10m rate=50r/s;
 limit_conn_zone $binary_remote_addr zone=addr:10m;
 server {
     # limit_req runs before auth_basic: a first load's 401s count toward the burst. The page sits
@@ -133,6 +141,12 @@ server {
         limit_conn addr 60;   # each HTTP/2 stream counts as a connection
         auth_basic "gate";
         auth_basic_user_file htpasswd;
+    }
+    # A gallery: 50 at once, the rest at the zone's rate, refused only past what one browser can have
+    # waiting: 2 connections x 128 streams + 50 = 306.
+    location /gallery/ {
+        limit_req zone=gallery burst=320 delay=50;   # zone=gallery: its own, rate=50r/s
+        limit_conn addr 260;
     }
 }
 ```
@@ -275,4 +289,44 @@ async def edit(request: Request, user: "User | Response" = Depends(get_web_user)
     if isinstance(user, Response):  # both answers are a Response; a User never is
         return user
     return await save_edit(request, user)
+```
+
+## An escape written for text between tags leaves the quote: escape the quotes too before a value goes into an attribute
+
+**Applies:** dom, html · **Seen on:** Firefox 162.0.2, Chromium 159 · **Caught by:** a test that renders the cell with a quote in the value and reads the attribute back · **Recorded cases:** 1
+
+A helper that turns `&`, `<` and `>` into entities is enough for text between tags. Inside `title="..."` the quote
+ends the value, and what follows it is read as more attributes, an event handler among them. A script that
+builds HTML as a string has both places in one line, often for the same value, so keep one helper that escapes the
+quotes as well and use it for both; it costs nothing between tags. Where a value has a closed list (a job's
+kind, a state), refuse anything outside it at the route that stores it too, so no such row exists.
+
+**Check here (2026-12-22):** the value `x" data-added="1`, set through `innerHTML` in a headless Firefox and a headless
+Chromium: with the first helper the element has the title `x` and an attribute `data-added`; with the second its title is
+the whole value and nothing is added.
+
+```ts
+// BAD: right between tags, wrong inside title="..."
+const escapeText = (s: string) =>
+  s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
+row.innerHTML = `<b title="${escapeText(kind)}">${escapeText(label)}</b>`;
+```
+
+```ts
+const entities: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+/** Escapes a value for text and for an attribute in either kind of quotes. */
+export function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => entities[c]);
+}
+
+export function kindCell(kind: string, label: string): string {
+  return `<b title="${escapeHtml(kind)}">${escapeHtml(label)}</b>`;
+}
 ```

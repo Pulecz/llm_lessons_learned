@@ -137,6 +137,70 @@ assert subprocess.run([sys.executable, "-I", "-c", BAD]).returncode == 0
 assert subprocess.run([sys.executable, "-I", "-c", GOOD]).returncode == 3
 ```
 
+## A Typer app called with `standalone_mode=False` returns its exit status: read the return value, and catch Typer's own errors, not Click's
+
+**Applies:** python · **Seen on:** python-typer 0.29.5, python-click 8.5.1 (Arch) · **Caught by:** a test that stops the command with a real SIGINT and checks what the caller reports · **Recorded cases:** 1
+
+A program that calls its own command line in-process (`app(args, standalone_mode=False)`)
+expects errors as exceptions. Two of them do not come that way. Ctrl-C inside a command
+comes back as the return value 130, and `typer.Exit(3)` as 3; a caller that takes "it
+returned" for "it worked" reports a stopped run as finished. And Typer carries a private
+copy of Click (`typer._click`), so `except click.ClickException` does not catch a
+`typer.BadParameter`; it has no base class in common with the installed Click. Read the
+return value (`None` or 0 is success) and catch the error by Typer's class, or by its
+`format_message`.
+
+```python
+# BAD
+try:
+    app(args, standalone_mode=False)
+except (click.Abort, KeyboardInterrupt):
+    report("stopped")           # never reached: Typer returned 130
+except click.ClickException as exc:
+    report(exc.format_message())  # never reached: it is typer._click's class
+else:
+    report("done")
+```
+
+```python
+import signal
+
+import typer
+
+app = typer.Typer()
+
+
+@app.command()
+def stop():
+    signal.raise_signal(signal.SIGINT)
+
+
+@app.command()
+def leave():
+    raise typer.Exit(3)
+
+
+@app.command()
+def wrong():
+    raise typer.BadParameter("no such town")
+
+
+def run(name: str) -> str:
+    try:
+        code = app([name], standalone_mode=False) or 0
+    except (typer.Abort, KeyboardInterrupt):
+        code = 130
+    except Exception as exc:
+        words = getattr(exc, "format_message", None)
+        return f"failed: {words() if words else exc}"
+    return {0: "done", 130: "stopped"}.get(code, f"failed with status {code}")
+
+
+assert run("stop") == "stopped"
+assert run("leave") == "failed with status 3"
+assert run("wrong") == "failed: Invalid value: no such town"
+```
+
 ## A system package's broken stub fails mypy in a project that never imports it: skip that module, stubs included
 
 **Applies:** python · **Seen on:** mypy 1.19.1, python-pyqt6 6.12.0-1, python-pillow 13.0.0-1 (Arch, system site-packages) · **Caught by:** `make lint` failing on a path outside the repository · **Recorded cases:** 1

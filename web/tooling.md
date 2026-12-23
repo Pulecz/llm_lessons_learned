@@ -499,6 +499,32 @@ func poll(page playwright.Page, want string, wait time.Duration) bool {
 }
 ```
 
+## A click that makes the page reload or leave is waited for as a navigation: the row in the database is there before the page goes
+
+**Applies:** playwright, chromium · **Seen on:** playwright-go v0.6201.1 with Chromium · **Caught by:** the same suite run faster, six processes at once · **Recorded cases:** 1
+
+A save that ends in `location.reload()`, or a delete that leaves the page, starts a navigation of its own. A test
+that clicks, polls the database for the new row and then calls `Goto` can be ahead of it: the row is written before the
+page has its answer. The page's navigation then cancels the test's, and `Goto` fails with `net::ERR_ABORTED` on an
+address that is fine. Wrap the click in the navigation it causes, then read the database. Do not repeat a `Goto` that
+was aborted: that hides a page that reloads when it should not.
+
+```go
+// BAD: the row is there before the page has reloaded; the reload cancels the Goto
+page.Locator(".save").Click()
+waitForRow(t, db)
+page.Goto(base + "/people/2") // net::ERR_ABORTED
+```
+
+```go
+// GOOD: the click and the page's own navigation are one step
+if _, err := page.ExpectNavigation(func() error { return page.Locator(".save").Click() }); err != nil {
+	t.Fatal(err)
+}
+waitForRow(t, db)
+page.Goto(base + "/people/2")
+```
+
 ## Firefox's navigation entry ends a streamed page's response at its first byte: time the transfer with a mark at the body's end
 
 **Applies:** dom, firefox · **Seen on:** Firefox 158; a probe here on Firefox 161.0 and Chromium 158.0.8127.88 · **Caught by:** a benchmark whose transfer column read 0 in one browser only · **Recorded cases:** 2
@@ -589,7 +615,7 @@ export function assertJumpNeedsScroll(doc: Document, targetId: string): void {
 
 ## A commit runs the browser tests of what it changed; the whole browser suite runs after a few tasks, against a time budget
 
-**Applies:** playwright · **Seen on:** playwright-go v0.6201.1 with Chromium · **Recorded cases:** 1
+**Applies:** playwright · **Seen on:** playwright-go v0.6201.1 with Chromium · **Recorded cases:** 2
 
 A real-browser suite takes minutes. A session that runs the whole of it after every commit spends most
 of its time waiting on tests that the change cannot reach. Run the browser tests of what a commit

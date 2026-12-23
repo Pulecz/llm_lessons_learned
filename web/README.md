@@ -1,4 +1,4 @@
-# Web pages: 119 lessons
+# Web pages: 128 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -15,6 +15,7 @@ Written by a script from private notes; never edited here.
 - [A region swapped in by a script brings its own target: move the box's attributes with the content, and abort the last start's listeners](actions.md#a-region-swapped-in-by-a-script-brings-its-own-target-move-the-boxs-attributes-with-the-content-and-abort-the-last-starts-listeners)
 - [A dialog inside a closed details shows nothing and blocks the page: keep dialogs outside menus built from details](actions.md#a-dialog-inside-a-closed-details-shows-nothing-and-blocks-the-page-keep-dialogs-outside-menus-built-from-details)
 - [A worker's load failure reaches every view that waits on it: keep it as state the views read, not as one request's rejection](actions.md#a-workers-load-failure-reaches-every-view-that-waits-on-it-keep-it-as-state-the-views-read-not-as-one-requests-rejection)
+- [A fetch is over when its body is read: read the body inside the try, and never turn a failed read into an empty object](actions.md#a-fetch-is-over-when-its-body-is-read-read-the-body-inside-the-try-and-never-turn-a-failed-read-into-an-empty-object)
 - [A Copy button catches a refused clipboard write and says so: writeText rejects without a click behind it](actions.md#a-copy-button-catches-a-refused-clipboard-write-and-says-so-writetext-rejects-without-a-click-behind-it)
 - [A link that carries state never equals an element's id: #n4 makes the browser jump on load, #show=n4 does not](actions.md#a-link-that-carries-state-never-equals-an-elements-id-n4-makes-the-browser-jump-on-load-shown4-does-not)
 - [A link into a scoped page targets the scope that holds the item, and a card with several links nests no anchors](actions.md#a-link-into-a-scoped-page-targets-the-scope-that-holds-the-item-and-a-card-with-several-links-nests-no-anchors)
@@ -26,6 +27,10 @@ Written by a script from private notes; never edited here.
 - [Setting a details element's open from a script fires toggle a moment later: a fold saved on toggle lets the load's own event pass](actions.md#setting-a-details-elements-open-from-a-script-fires-toggle-a-moment-later-a-fold-saved-on-toggle-lets-the-loads-own-event-pass)
 - [A bar or menu heavy with buttons puts an icon beside every label from one inline sprite, and a script that rewrites a label writes only the label's span](actions.md#a-bar-or-menu-heavy-with-buttons-puts-an-icon-beside-every-label-from-one-inline-sprite-and-a-script-that-rewrites-a-label-writes-only-the-labels-span)
 - [An entry point (log in, settings, the account) goes in the header bar, checked at the phone's width: never in the footer](actions.md#an-entry-point-log-in-settings-the-account-goes-in-the-header-bar-checked-at-the-phones-width-never-in-the-footer)
+
+## Delivery
+
+- [A list of files is drawn as a file manager's details tree, never as bare names: name, date, type and size, folders that unfold in place](delivery.md#a-list-of-files-is-drawn-as-a-file-managers-details-tree-never-as-bare-names-name-date-type-and-size-folders-that-unfold-in-place)
 
 ## Forms
 
@@ -78,6 +83,7 @@ Written by a script from private notes; never edited here.
 - [A percentage max-width inside a box its own content sizes caps nothing: cap a fixed-width field by the viewport](layout.md#a-percentage-max-width-inside-a-box-its-own-content-sizes-caps-nothing-cap-a-fixed-width-field-by-the-viewport)
 - [A button's label in a fixed-width column may wrap, and a wider-font test widens the button itself: a button does not inherit letter-spacing](layout.md#a-buttons-label-in-a-fixed-width-column-may-wrap-and-a-wider-font-test-widens-the-button-itself-a-button-does-not-inherit-letter-spacing)
 - [A 3D view fitted to less than its bounding sphere cuts the model off: fit the whole sphere, and test that no drawn pixel touches the canvas border](layout.md#a-3d-view-fitted-to-less-than-its-bounding-sphere-cuts-the-model-off-fit-the-whole-sphere-and-test-that-no-drawn-pixel-touches-the-canvas-border)
+- [A state's colour loses to the column's: a rule for a cell in a state names everything the column's rule names, and a browser test compares the two states](layout.md#a-states-colour-loses-to-the-columns-a-rule-for-a-cell-in-a-state-names-everything-the-columns-rule-names-and-a-browser-test-compares-the-two-states)
 
 ## Media
 
@@ -88,6 +94,7 @@ Written by a script from private notes; never edited here.
 - [A video seeks only when its server answers Range: a live transcode has no length and no duration, so a seek restarts at 0 or stops where the data ends](media.md#a-video-seeks-only-when-its-server-answers-range-a-live-transcode-has-no-length-and-no-duration-so-a-seek-restarts-at-0-or-stops-where-the-data-ends)
 - [A video gets its true type and one playability rule for every browser: a mark names no browser, and the type goes where the browser reads it, in source type](media.md#a-video-gets-its-true-type-and-one-playability-rule-for-every-browser-a-mark-names-no-browser-and-the-type-goes-where-the-browser-reads-it-in-source-type)
 - [A browser plays a file's first audio track and ignores the default flag: put the wanted track first](media.md#a-browser-plays-a-files-first-audio-track-and-ignores-the-default-flag-put-the-wanted-track-first)
+- [A film in a README is a video behind a still picture, never a GIF, WebP or SVG: only a video pauses and seeks without a script, and AV1 4:4:4 is a third of the GIF](media.md#a-film-in-a-readme-is-a-video-behind-a-still-picture-never-a-gif-webp-or-svg-only-a-video-pauses-and-seeks-without-a-script-and-av1-444-is-a-third-of-the-gif)
 
 ## Security
 
@@ -98,6 +105,7 @@ Written by a script from private notes; never edited here.
 - [An address that names one record checks the id's shape before anything reads it: a path segment that reaches a query as a filter can act on every record](security.md#an-address-that-names-one-record-checks-the-ids-shape-before-anything-reads-it-a-path-segment-that-reaches-a-query-as-a-filter-can-act-on-every-record)
 - [A form's CSRF field renders the token its response's cookie holds: a test sends the field the page carries, never the cookie jar's value](security.md#a-forms-csrf-field-renders-the-token-its-responses-cookie-holds-a-test-sends-the-field-the-page-carries-never-the-cookie-jars-value)
 - [An auth check that answers htmx apart is tested by the type both answers share: a route that tests for the redirect class runs on for anyone who sends HX-Request](security.md#an-auth-check-that-answers-htmx-apart-is-tested-by-the-type-both-answers-share-a-route-that-tests-for-the-redirect-class-runs-on-for-anyone-who-sends-hx-request)
+- [An escape written for text between tags leaves the quote: escape the quotes too before a value goes into an attribute](security.md#an-escape-written-for-text-between-tags-leaves-the-quote-escape-the-quotes-too-before-a-value-goes-into-an-attribute)
 
 ## Server
 
@@ -108,6 +116,7 @@ Written by a script from private notes; never edited here.
 - [A NULL breaks a page quietly: SQLite's hex(NULL) is '' and passes COALESCE, a NULL scanned into a Go int fails the handler; test the rendered page over a row whose nullable columns are NULL](server.md#a-null-breaks-a-page-quietly-sqlites-hexnull-is--and-passes-coalesce-a-null-scanned-into-a-go-int-fails-the-handler-test-the-rendered-page-over-a-row-whose-nullable-columns-are-null)
 - [A count cache cleared by every write is no cache: debounce the clear under bulk writes, clear it from the jobs that change the counts, and read what another process writes from the database](server.md#a-count-cache-cleared-by-every-write-is-no-cache-debounce-the-clear-under-bulk-writes-clear-it-from-the-jobs-that-change-the-counts-and-read-what-another-process-writes-from-the-database)
 - [A picture regenerated under an address cached as immutable needs a version in the address: the browser keeps the old bytes, on a reload too](server.md#a-picture-regenerated-under-an-address-cached-as-immutable-needs-a-version-in-the-address-the-browser-keeps-the-old-bytes-on-a-reload-too)
+- [A page without a Cache-Control header is shown from the browser's copy, unasked, for a tenth of its age: send `no-cache` with every page, and test a changed page from an old file](server.md#a-page-without-a-cache-control-header-is-shown-from-the-browsers-copy-unasked-for-a-tenth-of-its-age-send-no-cache-with-every-page-and-test-a-changed-page-from-an-old-file)
 - [A page is built in a buffer, then written: a template that fails half-way sends half a page with status 200, and Go logs a superfluous WriteHeader without naming the page](server.md#a-page-is-built-in-a-buffer-then-written-a-template-that-fails-half-way-sends-half-a-page-with-status-200-and-go-logs-a-superfluous-writeheader-without-naming-the-page)
 - [A search index is written as the rows are, or before a cancel is honoured, and the server repairs it at start: rows the index missed are invisible to every search](server.md#a-search-index-is-written-as-the-rows-are-or-before-a-cancel-is-honoured-and-the-server-repairs-it-at-start-rows-the-index-missed-are-invisible-to-every-search)
 - [Send a file offered for printing or saving as an attachment, never as a page: Chromium wraps a bare image in a viewer page styled inline, which the CSP on every answer reports](server.md#send-a-file-offered-for-printing-or-saving-as-an-attachment-never-as-a-page-chromium-wraps-a-bare-image-in-a-viewer-page-styled-inline-which-the-csp-on-every-answer-reports)
@@ -119,6 +128,8 @@ Written by a script from private notes; never edited here.
 - [Text about people names no gender: guard every template and string literal a user reads](templates.md#text-about-people-names-no-gender-guard-every-template-and-string-literal-a-user-reads)
 - [Each line of a code box keeps its newline inside its own span: an empty line without one has no height and vanishes](templates.md#each-line-of-a-code-box-keeps-its-newline-inside-its-own-span-an-empty-line-without-one-has-no-height-and-vanishes)
 - [A region a script swaps in comes from the page's own template: one named template renders it in the page and as a fragment, never a copy built in JS](templates.md#a-region-a-script-swaps-in-comes-from-the-pages-own-template-one-named-template-renders-it-in-the-page-and-as-a-fragment-never-a-copy-built-in-js)
+- [A slash in a templated style value comes out as ZgotmplZ and nothing fails: give the value from script or a class, and test the measured box](templates.md#a-slash-in-a-templated-style-value-comes-out-as-zgotmplz-and-nothing-fails-give-the-value-from-script-or-a-class-and-test-the-measured-box)
+- [An icon placed with use on a page without the sprite draws nothing and nothing fails: the test asks every use for its symbol](templates.md#an-icon-placed-with-use-on-a-page-without-the-sprite-draws-nothing-and-nothing-fails-the-test-asks-every-use-for-its-symbol)
 
 ## Tooling
 
@@ -139,6 +150,7 @@ Written by a script from private notes; never edited here.
 - [A WebDriver element screenshot in Chromium holds only what is inside the viewport: scroll the element into view first, and make the check fail on a partial image](tooling.md#a-webdriver-element-screenshot-in-chromium-holds-only-what-is-inside-the-viewport-scroll-the-element-into-view-first-and-make-the-check-fail-on-a-partial-image)
 - [An option of a closed select is never visible: wait for it attached](tooling.md#an-option-of-a-closed-select-is-never-visible-wait-for-it-attached)
 - [A poll that evaluates on a page that reloads itself reads "Execution context was destroyed" as not yet](tooling.md#a-poll-that-evaluates-on-a-page-that-reloads-itself-reads-execution-context-was-destroyed-as-not-yet)
+- [A click that makes the page reload or leave is waited for as a navigation: the row in the database is there before the page goes](tooling.md#a-click-that-makes-the-page-reload-or-leave-is-waited-for-as-a-navigation-the-row-in-the-database-is-there-before-the-page-goes)
 - [Firefox's navigation entry ends a streamed page's response at its first byte: time the transfer with a mark at the body's end](tooling.md#firefoxs-navigation-entry-ends-a-streamed-pages-response-at-its-first-byte-time-the-transfer-with-a-mark-at-the-bodys-end)
 - [Under a CSP without 'unsafe-eval', Playwright's waitForFunction takes a function, never a bare expression string](tooling.md#under-a-csp-without-unsafe-eval-playwrights-waitforfunction-takes-a-function-never-a-bare-expression-string)
 - [A scroll or anchor test must need the scroll: put the target where only a scroll brings it to the top, and see it fail without the fix](tooling.md#a-scroll-or-anchor-test-must-need-the-scroll-put-the-target-where-only-a-scroll-brings-it-to-the-top-and-see-it-fail-without-the-fix)

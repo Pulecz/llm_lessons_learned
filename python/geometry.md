@@ -41,3 +41,32 @@ def triangles(poly: Polygon) -> list[tuple]:
 notch = Polygon([(16, 9), (6, 18), (0, 5), (7, 16), (12, 0)])
 assert abs(sum(Polygon(t).area for t in triangles(notch)) - notch.area) < 1e-9
 ```
+
+## Give a picture its corners before `gdal_translate -of AAIGrid`: without them the rows come out bottom first
+
+**Applies:** python · **Seen on:** GDAL 3.13.4 · **Caught by:** a test with a picture whose rows all differ · **Recorded cases:** 1
+
+A PNG or PGM without georeferencing has no north. GDAL then treats its rows as going up, and
+the text grid (`AAIGrid`, handy because it needs no numpy) starts with the picture's **last**
+row. A program that knows from its own metadata that the first row is north gets a mirrored
+grid, with no warning. Hand GDAL the corners with `-a_ullr`, and the order stays. Test it on a
+picture in which no two rows are equal, and check real data against a second source.
+
+```python
+import pathlib
+import subprocess
+import tempfile
+
+
+def rows(picture: str, w: int, h: int, *corners: str) -> list[list[int]]:
+    out = subprocess.run(["gdal_translate", "-q", "-of", "AAIGrid", *corners, picture, "/vsistdout/"],
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True).stdout
+    return [[int(v) for v in line.split()] for line in out.splitlines()[-h:]]
+
+
+with tempfile.TemporaryDirectory() as d:
+    p = pathlib.Path(d, "t.pgm")
+    p.write_bytes(b"P5\n2 2\n255\n" + bytes([1, 2, 3, 4]))
+    assert rows(str(p), 2, 2) == [[3, 4], [1, 2]]  # mirrored
+    assert rows(str(p), 2, 2, "-a_ullr", "0", "2", "2", "0") == [[1, 2], [3, 4]]
+```

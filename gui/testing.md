@@ -116,7 +116,7 @@ on a sleep.
 
 ## A click at a place the app logged is read at the window's final size, with the widget shown
 
-**Applies:** general · **Caught by:** a click that lands on nothing in a test that reads widget places from the app's own verbose lines · **Recorded cases:** 2
+**Applies:** general · **Caught by:** a click that lands on nothing in a test that reads widget places from the app's own verbose lines · **Recorded cases:** 3
 
 A test that clicks where the app said a widget is (`bar NAME at x,y,w,h`) reads that place only
 after the window has its final size, and with the widget on screen: a window manager often sizes
@@ -240,7 +240,7 @@ features; where it cannot have them, size the check so that it holds for both, a
 
 ## Two windows are placed one after the other: floating the first makes the compositor stretch the second
 
-**Applies:** desktop · **Seen on:** sway 1.12, eframe 0.38.1 · **Caught by:** a check at the END of the run that every window still has its place · **Recorded cases:** 1
+**Applies:** desktop · **Seen on:** sway 1.12, eframe 0.38.1 · **Caught by:** a check at the END of the run that every window still has its place · **Recorded cases:** 2
 
 A script that opens two windows and gives each half the screen (`floating enable, resize set, move position`)
 races with the tiling. While both are tiled, floating the first makes sway stretch the second over the
@@ -248,3 +248,20 @@ whole screen; the second's own resize arrives while it still draws for the stret
 floating window's late frame as its new size. Reading the width back right after the resize is not
 enough: the late frame can come after the reading. Start and place the first window, then start the
 second: nothing retiles a window that is being placed. Wait for the program's own first frame before each.
+
+## A command is checked by what the next key would hit: the selection it leaves, seen in the real window
+
+**Applies:** general · **Caught by:** a check that reads the selection after the command and compares it with the objects it changed · **Recorded cases:** 1
+
+A check of a command compares the result and stops there. The user goes on: the next key acts on whatever the command left
+selected. After a command that works on some of the objects, exactly those are selected, and the check says so. One picture of
+the real window after the command shows what no check of the data was asked.
+
+## A wait that runs out says so, also when the check after it passes
+
+**Applies:** general · **Caught by:** a note printed by the wait helper itself · **Recorded cases:** 1
+
+A UI suite waits for a line or a value for at most N seconds, then goes on, and the next check decides. If that one looks
+at something else it passes, and nobody learns that the wait never saw what it waited for. The suite is only slow. Let
+the helper print the caller's file and line for every wait of a second or more that ran out. A check that something does NOT
+happen has to run its time out: give it a call of its own (`never(pred, secs, why)`), so that the note stays a fault.

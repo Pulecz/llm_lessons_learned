@@ -160,3 +160,16 @@ mod tests {
     }
 }
 ```
+
+## Rows keyed by a file's path are moved where the program logs its file operations, not at each operation
+
+**Applies:** a program that keeps a list about files and also moves them · **Caught by:** counting the places a file manager renames a file · **Recorded cases:** 1
+
+A file manager renames a file in a dozen places: the move, the multi-rename, keep-both, the trash, the restore, each
+undo. A call added at each one is forgotten at the thirteenth. If the program keeps a journal for its undo, every one
+of them already writes a line with the old and the new path: the update hangs there, and an operation without a line
+has no undo either, which is found sooner.
+
+Two rows that trade names are read together before one is written: with the first written over the second, both end up
+with the same data. A row under a moved folder is matched by the folder plus a slash, never by a plain prefix (`/a/b`
+is not above `/a/bc`).

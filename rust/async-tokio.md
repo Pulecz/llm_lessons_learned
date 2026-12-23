@@ -611,7 +611,7 @@ mod tests {
 
 ## A test's wait for an event has a deadline that fails it: an unbounded one hangs the run and names nothing
 
-**Applies:** rust · **Caught by:** none (a hung `cargo test`) · **Recorded cases:** 2
+**Applies:** rust · **Caught by:** none (a hung `cargo test`) · **Recorded cases:** 3
 
 A test that drives an async task and waits for its output (`rx.changed().await`, `rx.recv().await`)
 waits forever when the output never comes: a precondition the test did not meet, a task that died,
@@ -742,3 +742,33 @@ async fn the_event_is_acted_on_after_the_call_returns() {
     }
 }
 ```
+
+## Waiting for an event and handling it are two calls: `select!` may drop the first, never the second
+
+**Applies:** rust, tokio · **Caught by:** a test whose own future wins every second poll · **Recorded cases:** 1
+
+A main loop is one big `select!` whose arms do the work in their bodies: that is safe, a body is never dropped. Moved
+into a library as `async fn step(&mut self)`, the whole of it becomes one future in the caller's `select!`, next to
+the caller's own keys. A key then drops it at any `.await` inside a handler, with the message already taken off the
+channel.
+
+Split it: `wait(&mut self) -> Event` awaits only cancel-safe things (`recv`, `Interval::tick`, `sleep_until` on a kept
+deadline) with nothing after them but the return, and `handle(&mut self, event)` is awaited alone.
+
+Test it with a front end that is always busy: a future that is ready at every second poll stands beside `wait()`, and
+a job whose results can be counted (a search with 200 hits) runs meanwhile. Every hit arrives once. With a `yield_now`
+put behind the `recv` the same test must be red.
+
+## A debug build's big futures need more than the 2 MiB stack of a test or worker thread
+
+**Applies:** rust, tokio · **Caught by:** the first integration test of a core that had only run on the main thread · **Recorded cases:** 1
+
+`std::thread` and tokio's workers get 2 MiB, the main thread what `ulimit -s` says, 8 MiB as a rule. Unoptimised code
+gives every local of every arm its own place in the frame, and an `async fn` that awaits another holds that one's
+state inside its own. A dispatcher with a hundred arms works on the main thread and dies in `#[test]`, which looks
+like endless recursion.
+
+Look first whether the depth grows (it does not, when a bigger stack helps). Then run the test's body on
+`std::thread::Builder::new().stack_size(8 << 20)` with a current-thread runtime inside. `Box::pin` around the largest
+futures makes the need smaller; a release build needs far less. A program that will run the code on a worker has to
+know it.

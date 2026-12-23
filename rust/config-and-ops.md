@@ -48,7 +48,7 @@ zero is never valid, make the type say so: serde deserializes
 
 ## A library's default limit is a decision you did not make — set your own, name the knob
 
-**Applies:** general · **Recorded cases:** 5
+**Applies:** general · **Recorded cases:** 6
 
 A decoder, parser or client that you call with no limits still applies one:
 its own default, chosen for nobody's workload. Pick the limit yourself, from
@@ -683,4 +683,38 @@ the tree and name the crate with `--manifest-path`; build afterwards with the ne
 # started outside the tree: only the config of $empty, of / and of CARGO_HOME counts
 empty=$(mktemp -d)
 (cd "$empty" && cargo fetch --locked --manifest-path "$tree/Cargo.toml")
+```
+
+## A "keep everything" pattern from the user is asked only about names the program does not write itself
+
+**Applies:** general · **Recorded cases:** 1
+
+A setting that lists what to keep of the user's data (`keep = ["MOOD", "X-*"]`) is read by code that writes
+its own values under known names. As long as the list holds other names, nobody notices which of the two is asked first.
+The widest value, `["*"]`, then matches the program's own names too: the old value is kept and the new one written
+beside it. Ask first whether the program writes that name, and only then the user's patterns. Test the setting with
+its widest value, by saving the same file twice and counting the values under each name. A read-back of the written
+file against the planned one does not find this when both come from the same function: the plan holds the fault too.
+
+```rust
+// BAD: the pattern is asked about every name
+fn keeps(patterns: &[&str], name: &str) -> bool { patterns.iter().any(|p| matches(p, name)) }
+```
+
+```rust
+const WRITTEN: [&str; 2] = ["ARTIST", "TITLE"];
+
+fn matches(pattern: &str, name: &str) -> bool {
+    pattern.strip_suffix('*').map_or(pattern == name, |start| name.starts_with(start))
+}
+
+pub fn keeps(patterns: &[&str], name: &str) -> bool {
+    !WRITTEN.contains(&name) && patterns.iter().any(|pattern| matches(pattern, name))
+}
+
+#[test]
+fn everything_kept_is_everything_of_the_users() {
+    assert!(keeps(&["*"], "SOURCEID"));
+    assert!(!keeps(&["*"], "ARTIST"));
+}
 ```

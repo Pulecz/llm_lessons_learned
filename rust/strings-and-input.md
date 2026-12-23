@@ -176,7 +176,7 @@ fn safe_state_stem(room: &str) -> Option<&str> {
 
 ## A process name is the kernel's first 15 bytes, any bytes: read `/proc` text lossily, cut a user's name the same way
 
-**Applies:** general · **Caught by:** a workload that names itself past 15 bytes with a multi-byte character across the cut · **Recorded cases:** 2
+**Applies:** general · **Caught by:** a workload that names itself past 15 bytes with a multi-byte character across the cut · **Recorded cases:** 3
 
 Linux keeps a process's `comm` in 16 bytes with the NUL: `exec` copies the first 15 bytes of the
 file name, `prctl(PR_SET_NAME)` any 15 bytes, and neither cares about UTF-8, so a non-ASCII name is
@@ -629,3 +629,68 @@ member stored as `/.bashrc` lists as a folder `/` and lands as `./.bashrc` over 
 listing for each such rule chases another program's code. Unpack into a new empty folder made in the target's own
 filesystem, look at what is in it, then rename the one entry out when its name is free, or keep the folder under a free
 name. Nothing can be written over, and a failed run leaves one folder to remove.
+
+## `base.join(name)` with an absolute `name` is `name`: a copy's target becomes its source
+
+**Applies:** rust · **Caught by:** a unit test that copies an entry a list names by its full path · **Recorded cases:** 1
+
+`Path::join` replaces the base when its argument starts at the root. That is right for a path a user typed and wrong
+for a name. A file manager's entry has a name, until one list (search results, a clipboard of files from several
+folders) holds entries whose name is the full path. Then `target.join(&entry.name)` is the source itself, the "copy"
+finds it exists, and at best nothing happens.
+
+For the target use `file_name()` and treat `None` as an error. Where a value may be a name or a path by design, give
+the two a type each or one method that says which (`entry.real(dir)`, `entry.target_name()`), so no call site joins by
+itself.
+
+## `$1_$2` in a regex replacement asks for a group called `1_`, and an unknown group is empty text
+
+**Applies:** rust · **Caught by:** reading the crate's replacement rules before a rename dialog used them · **Recorded cases:** 1
+
+The `regex` crate takes the longest name of letters, digits and `_` after a `$`, so `$1_$2` is the group `1_` followed
+by group 2. A group the pattern does not have stands for the empty string, no error. In an editor's replace that is a
+visible slip; in a tool that renames files by it, `IMG_2041.jpg` and its neighbours all become `.jpg`. Before the
+first replacement, walk the string once: `$$` is a dollar, `${name}` and `$name` are looked up in
+`Regex::capture_names()` (or its count for a number), and one that is not there is an error which shows the braces:
+`${1}_`. A typed text without groups goes through `NoExpand`.
+
+## Many words in much text: one pattern over the whole buffer finds the lines, the exact question is asked of those alone
+
+**Applies:** general · **Recorded cases:** 1
+
+A search for a list of words with rules of its own (stands alone, not inside a longer allowed name) is written first as a
+loop: each line, each word, each rule. Its cost is lines times words, and nearly every line holds nothing. Join the words
+into one `regex::bytes::Regex`, a pattern that may find too much and never too little, and run it over the whole buffer.
+Only the line around a find gets the exact rules; then the search goes on behind that line. The line number is counted from
+the last find, not from the start. Two checks that read the same data share one read: a second pass over git's objects costs
+as much as the first.
+
+```rust
+/// Every line that `exact` confirms, with its number. `candidate` finds at least all of them; with the `regex` crate it is
+/// `|data, from| all_words.find_at(data, from).map(|found| found.start())`.
+pub fn scan(
+    data: &[u8],
+    candidate: impl Fn(&[u8], usize) -> Option<usize>,
+    exact: impl Fn(&[u8]) -> bool,
+    mut take: impl FnMut(usize),
+) {
+    let (mut from, mut counted, mut number) = (0, 0, 1);
+    while let Some(found) = candidate(data, from) {
+        let (before, after) = data.split_at(found);
+        let start = before.iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
+        let end = after.iter().position(|b| *b == b'\n').map_or(data.len(), |at| found + at);
+        number += data.get(counted..start).unwrap_or_default().iter().filter(|b| **b == b'\n').count();
+        counted = start;
+        if exact(data.get(start..end).unwrap_or_default()) {
+            take(number);
+        }
+        if end >= data.len() {
+            break;
+        }
+        from = end + 1;
+    }
+}
+```
+
+The filter is the risk: a word the pattern misses is never asked about, and nothing says so. Keep the old program's output on
+real data and compare line by line, then plant a fault in each part and see a test fail.

@@ -88,3 +88,27 @@ Keep the shown tab as session state:
 
 When the widget gives no event for a switch, compare each group's shown tab after the frame
 with the last frame's.
+
+## A filter that follows typing holds still while a word is half typed, and knows "not known yet"
+
+**Applies:** general · **Caught by:** a test that types a filter letter by letter and lists every state the view went through · **Recorded cases:** 1
+
+A line that is both free text and a small language passes through wrong readings: `rat` is a text no file has in its
+name, so a view that follows each letter goes empty, full, then right. Hold the list while the last word is a beginning of
+one of the language's own words or has no value yet; a blank or Enter makes it whole.
+
+A filter over facts that are still being read (tags on a slow disk) has three answers. "Not known yet" must survive a
+"not" and an "or": taken as "no", `-label:red` first shows everything and then takes it away. Show what is not
+known, and apply the answers in batches.
+
+The item under the cursor gets a stand-in when it is hidden. Note that where items are hidden, not where the
+filter starts: with facts still being read, nothing is hidden yet at the start, and the way back is lost.
+
+## A guess drawn over the user's files is looked at on a plain copy of them first
+
+**Applies:** general · **Caught by:** a screenshot of the feature on files made with `cp`, not on a fixture whose times the test set · **Recorded cases:** 1
+
+A file's modification time says when somebody last wrote the file. For most files on most disks that was a copy, a download
+or an unpacked archive, not the event the program looks for. A fixture with times set by `os.utime` shows the guess at
+its best. Copy a folder, open it, look. A copy can be told apart where the file system keeps fractions of a second: files written
+less than 0.1 s apart on average were written by a program. Whole seconds only (a camera card) tell nothing.

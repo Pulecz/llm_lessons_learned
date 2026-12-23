@@ -743,3 +743,66 @@ pub fn lay(grounds: &mut Vec<Ground>, new: Ground) {
     grounds.push(new);
 }
 ```
+
+## An answer that starts the next job closes the old job's channel, not the new one's: compare the handle polled with the one in place
+
+**Applies:** general · **Recorded cases:** 1
+
+A screen holds one background job (`Option<Job>`) and polls its channel. The answer's handler may start the next job
+in the same field. The poll loop then goes on with what it read from the first channel: the first worker has ended,
+its channel says "disconnected", and the loop takes that for the end of the job now in the field, which it drops. Keep
+a handle to the job that was polled (an `Arc` it owns) and act on its end only while the field still holds that same
+job, by `Arc::ptr_eq`. Test it with the order fixed: the first channel closed before its answer is handled.
+
+```rust
+// BAD: `self.job` may be another job by now
+match job.answers.try_recv() {
+    Ok(answer) => self.take(answer), // starts the next job
+    Err(TryRecvError::Disconnected) => self.job = None,
+    Err(TryRecvError::Empty) => {}
+}
+```
+
+```rust
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+pub struct Job {
+    pub stop: Arc<AtomicBool>,
+}
+
+/// The job whose channel closed has ended; the one in place stays when it is another.
+pub fn ended(place: &mut Option<Job>, polled: &Arc<AtomicBool>) {
+    if place.as_ref().is_some_and(|job| Arc::ptr_eq(&job.stop, polled)) {
+        *place = None;
+    }
+}
+
+#[test]
+fn the_next_job_outlives_the_end_of_the_one_before() {
+    let job = || Job { stop: Arc::new(AtomicBool::new(false)) };
+    let first = job();
+    let polled = Arc::clone(&first.stop);
+    let mut place = Some(first);
+    place = place.map(|_| job());
+    ended(&mut place, &polled);
+    assert!(place.is_some());
+    let polled = place.as_ref().map(|job| Arc::clone(&job.stop));
+    ended(&mut place, &polled.expect("a job"));
+    assert!(place.is_none());
+}
+```
+
+## A plan of several steps checks each one against the world the earlier steps leave
+
+**Applies:** general · **Caught by:** a unit test that undoes and redoes the same job twice · **Recorded cases:** 1
+
+A job renames `b` to `c` and gives it a mode. Its undo runs backwards: the mode at `c`, then the name. The plan may
+look at the disk for both. Its redo runs forwards, and the check for the mode looks at `c` before the rename has put
+anything there: "not there any more", for a job that would have worked. Keep a map of what earlier steps bring to a
+path (and from where), and look there.
+
+The dangerous half is at the run. When the rename fails, the path `c` may belong to another file, and the next step
+gives that one the mode. "Is it still what the plan saw?" does not catch it: two photos have the same mode. So the
+runner remembers each target that was not given out, and leaves every later step at or below it alone, with a line in
+the report. Test plans both ways and twice (do, undo, redo, undo), and once with a name taken in between.

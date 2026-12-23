@@ -1,4 +1,4 @@
-# Terminal user interfaces: 140 lessons
+# Terminal user interfaces: 156 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -19,7 +19,9 @@ Written by a script from private notes; never edited here.
 - [An overlay renders after everything it covers](drawing-and-width.md#an-overlay-renders-after-everything-it-covers)
 - [A box that takes rows from a list gives the scroll back when it goes](drawing-and-width.md#a-box-that-takes-rows-from-a-list-gives-the-scroll-back-when-it-goes)
 - [A box sized by its item count is clamped to the screen and scrolls to its cursor](drawing-and-width.md#a-box-sized-by-its-item-count-is-clamped-to-the-screen-and-scrolls-to-its-cursor)
+- [A block's style covers its whole area, not its border](drawing-and-width.md#a-blocks-style-covers-its-whole-area-not-its-border)
 - [A screen reader hears the diff, not the screen](drawing-and-width.md#a-screen-reader-hears-the-diff-not-the-screen)
+- [Header lines in a list: the cursor stays an entry index, only drawing, scrolling and the mouse count lines](drawing-and-width.md#header-lines-in-a-list-the-cursor-stays-an-entry-index-only-drawing-scrolling-and-the-mouse-count-lines)
 
 ## Loop and redraw
 
@@ -39,6 +41,8 @@ Written by a script from private notes; never edited here.
 - [A folder's own change time misses a file's mode: send attribute events to a per-name re-stat](loop-and-redraw.md#a-folders-own-change-time-misses-a-files-mode-send-attribute-events-to-a-per-name-re-stat)
 - [A thread worker opens its own connection](loop-and-redraw.md#a-thread-worker-opens-its-own-connection)
 - [A frame that sees a change stamp and must wait takes nothing: the stamp is used when the work runs](loop-and-redraw.md#a-frame-that-sees-a-change-stamp-and-must-wait-takes-nothing-the-stamp-is-used-when-the-work-runs)
+- [A scripted chain of the program's own actions waits for the pane and for its own jobs, not for the call to return](loop-and-redraw.md#a-scripted-chain-of-the-programs-own-actions-waits-for-the-pane-and-for-its-own-jobs-not-for-the-call-to-return)
+- [A search over a list that still grows runs in slices of a few milliseconds on the loop, never in a thread of its own](loop-and-redraw.md#a-search-over-a-list-that-still-grows-runs-in-slices-of-a-few-milliseconds-on-the-loop-never-in-a-thread-of-its-own)
 
 ## Patterns held
 
@@ -83,6 +87,11 @@ Written by a script from private notes; never edited here.
 - [A rule that leaves out what a walk meets never leaves out what the user named](screens-and-feedback.md#a-rule-that-leaves-out-what-a-walk-meets-never-leaves-out-what-the-user-named)
 - [A menu of programs lists the user's choices, the rest behind one row](screens-and-feedback.md#a-menu-of-programs-lists-the-users-choices-the-rest-behind-one-row)
 - [A key bar sizes each cell by its key and label](screens-and-feedback.md#a-key-bar-sizes-each-cell-by-its-key-and-label)
+- [An answer that comes after a menu is drawn dims a row, it never adds or removes one](screens-and-feedback.md#an-answer-that-comes-after-a-menu-is-drawn-dims-a-row-it-never-adds-or-removes-one)
+- [An answer that arrives clears only the message that waited for it](screens-and-feedback.md#an-answer-that-arrives-clears-only-the-message-that-waited-for-it)
+- [A question that asks for trust shows every command it covers, whole and as bytes](screens-and-feedback.md#a-question-that-asks-for-trust-shows-every-command-it-covers-whole-and-as-bytes)
+- [A notification that asks for the user goes when it is answered](screens-and-feedback.md#a-notification-that-asks-for-the-user-goes-when-it-is-answered)
+- [What a program will do by default is said before it does it](screens-and-feedback.md#what-a-program-will-do-by-default-is-said-before-it-does-it)
 
 ## Subprocess and suspend
 
@@ -101,6 +110,9 @@ Written by a script from private notes; never edited here.
 - [A key sent to a pane shell is answered when the shell reads it, which can be after the wait gave up](subprocess-and-suspend.md#a-key-sent-to-a-pane-shell-is-answered-when-the-shell-reads-it-which-can-be-after-the-wait-gave-up)
 - [A program handed the terminal to ask a question gets a visible cursor and a clean screen](subprocess-and-suspend.md#a-program-handed-the-terminal-to-ask-a-question-gets-a-visible-cursor-and-a-clean-screen)
 - [A line typed into a pane's shell is keys: refuse a control character in it, quotes do not help](subprocess-and-suspend.md#a-line-typed-into-a-panes-shell-is-keys-refuse-a-control-character-in-it-quotes-do-not-help)
+- [Ctrl+C in a program that has the terminal reaches the TUI too: catch it for that time, never ignore it](subprocess-and-suspend.md#ctrlc-in-a-program-that-has-the-terminal-reaches-the-tui-too-catch-it-for-that-time-never-ignore-it)
+- [A TUI started with a pipe on stdin gives its children the terminal, not the pipe](subprocess-and-suspend.md#a-tui-started-with-a-pipe-on-stdin-gives-its-children-the-terminal-not-the-pipe)
+- [A terminal lent to a root command says whose system it changes and keeps a way out: hold the first Ctrl+C back with a word, name the process that ignores the second](subprocess-and-suspend.md#a-terminal-lent-to-a-root-command-says-whose-system-it-changes-and-keeps-a-way-out-hold-the-first-ctrlc-back-with-a-word-name-the-process-that-ignores-the-second)
 
 ## Terminal input
 
@@ -151,6 +163,10 @@ Written by a script from private notes; never edited here.
 - [A scripted recording waits on the screen after each key and compares only the frames a wait settled](testing.md#a-scripted-recording-waits-on-the-screen-after-each-key-and-compares-only-the-frames-a-wait-settled)
 - [Drive a new screen in the built binary at every width it was designed at, moving its cursor](testing.md#drive-a-new-screen-in-the-built-binary-at-every-width-it-was-designed-at-moving-its-cursor)
 - [A picture written is not a picture shown: a check waits for its pixels on screen](testing.md#a-picture-written-is-not-a-picture-shown-a-check-waits-for-its-pixels-on-screen)
+- [A temp folder shown on screen has digits in its name, not letters](testing.md#a-temp-folder-shown-on-screen-has-digits-in-its-name-not-letters)
+- [After a full redraw the blanks are not sent: a pty test expects one word, never two](testing.md#after-a-full-redraw-the-blanks-are-not-sent-a-pty-test-expects-one-word-never-two)
+- [A pty wait that times out saves the bytes drawn since the last match, escape sequences replaced by a bar](testing.md#a-pty-wait-that-times-out-saves-the-bytes-drawn-since-the-last-match-escape-sequences-replaced-by-a-bar)
+- [A refactor that must change nothing is checked by driving the old and the new build in lockstep, colours included](testing.md#a-refactor-that-must-change-nothing-is-checked-by-driving-the-old-and-the-new-build-in-lockstep-colours-included)
 
 ## Textual
 

@@ -96,7 +96,7 @@ quietly not existing.
 
 ## The decision screen shows everything the action will change
 
-**Applies:** general · **Caught by:** a test that applies from the screen and from the command and compares the results · **Recorded cases:** 2
+**Applies:** general · **Caught by:** a test that applies from the screen and from the command and compares the results · **Recorded cases:** 3
 
 A screen that asks for approval shows the whole effect of approving: what is added,
 changed, kept and removed, including data the tool considers foreign. Compute that view
@@ -298,3 +298,54 @@ the bar as a whole has room for every word. Give each cell its key, a space and 
 the spare columns out evenly, and drop labels only when the whole bar cannot fit, from the end
 the user reads last. Keep one layout function for drawing and for the click zones, and test it
 at the widths people use (80, 120, 160 columns), counting the labels shown, not only the cells.
+
+## An answer that comes after a menu is drawn dims a row, it never adds or removes one
+
+**Applies:** general · **Caught by:** the design of a menu whose entries run a check of their own · **Recorded cases:** 1
+
+A menu opens at once, and what decides about some of its rows takes longer. A row that appears a moment later moves
+the ones under it, and the key or click already on its way runs the wrong command. So every row is there from the
+first frame, dimmed while its answer is out, and the box is as wide as the longest reason it may have to show, with
+one line kept for it. The cursor may stand on a dimmed row, and that line then says why it is dimmed: a greyed row
+without a reason is a puzzle. Enter on a row whose answer is still out waits for it, with a bound, and never runs on a
+guess. A menu that is opened seldom starts its checks when it opens, not when the bar around it does.
+
+## An answer that arrives clears only the message that waited for it
+
+**Applies:** general · **Caught by:** a test that puts another message up while an answer is on its way · **Recorded cases:** 1
+
+One line of the screen often serves every message. Code that shows "asking..." and clears the line
+when the answer comes wipes whatever stands there by then, a warning included. Keep with the line
+who put it there, and let the answer clear it only if it is still its own.
+
+## A question that asks for trust shows every command it covers, whole and as bytes
+
+**Applies:** general · **Caught by:** reading the dialog again when the format got a new key · **Recorded cases:** 1
+
+A yes to "run what this folder's file says?" is worth what the box showed. Three ways it shows less: a long command is
+cut at the border, and the end is where `| sh` stands; a second kind of command in the same file (a list's command, a
+check that runs as the menu opens) is not listed; a control or right-to-left character makes the text read as
+something else. Wrap instead of cutting, scroll when it does not fit, print such characters as escapes, and build the
+lines in one function that destructures the entry, so that a new field does not compile until it is dealt with, or at
+least a test that names every kind.
+
+## A notification that asks for the user goes when it is answered
+
+**Applies:** general (terminal) · **Recorded cases:** 1
+
+A message "sudo waits for you" that stays after the password was typed is one more thing to click away, and each
+reminder adds another. OSC 777 and OSC 9 cannot take one back. OSC 99 (kitty, foot) can: send it with an id
+(`ESC ] 99 ; i=NAME:d=0:o=unfocused ; TITLE ST`), send the reminder under the same id, and close it with
+`ESC ] 99 ; i=NAME:p=close ; ST`. Ask the terminal first (`ESC ] 99 ; i=NAME:p=? ; ST`) and use it only if the answer
+lists `close` under `p=`; any other terminal gets OSC 777. Hold the message as a value whose `Drop` closes it, so that
+the end of the program and a signal close it too.
+
+## What a program will do by default is said before it does it
+
+**Applies:** general · **Recorded cases:** 1
+
+A program on top of another one inherits its defaults, and a demo or a test types the options that make it look good.
+The user types the bare command and gets something else, and no screen says why. So the screen before the work names what
+decides how it will go (how many at once, into which place), in the warning colour where the default is seldom what is
+wanted, together with the setting and the file that change it. The film and one test start the program as the README's
+first line does.

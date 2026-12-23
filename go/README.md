@@ -1,4 +1,4 @@
-# Go: 66 lessons
+# Go: 72 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -26,11 +26,13 @@ Written by a script from private notes; never edited here.
 ## Files
 
 - [A file that holds a secret is created 0600, and a rewrite chmods it: `os.WriteFile` keeps an old file's mode](files.md#a-file-that-holds-a-secret-is-created-0600-and-a-rewrite-chmods-it-oswritefile-keeps-an-old-files-mode)
+- [Limit what an archive entry unpacks to, and hold a big one's place until its bytes are stored: a limit on the read alone leaves the queue behind it full](files.md#limit-what-an-archive-entry-unpacks-to-and-hold-a-big-ones-place-until-its-bytes-are-stored-a-limit-on-the-read-alone-leaves-the-queue-behind-it-full)
 
 ## Formats
 
 - [A file name in a one-entry-per-line file: a line break in it makes a second entry](formats.md#a-file-name-in-a-one-entry-per-line-file-a-line-break-in-it-makes-a-second-entry)
 - [A token split at its separator can split into nothing: check the count before reading a part](formats.md#a-token-split-at-its-separator-can-split-into-nothing-check-the-count-before-reading-a-part)
+- [A recursive parse of a user's text needs a depth limit: a stack overflow ends the process, recover does not catch it](formats.md#a-recursive-parse-of-a-users-text-needs-a-depth-limit-a-stack-overflow-ends-the-process-recover-does-not-catch-it)
 
 ## Http
 
@@ -48,6 +50,8 @@ Written by a script from private notes; never edited here.
 - [A benchmark on a copy of a data folder rewrites the copy's config and prints the file it opened: a copied config names the original](measure.md#a-benchmark-on-a-copy-of-a-data-folder-rewrites-the-copys-config-and-prints-the-file-it-opened-a-copied-config-names-the-original)
 - [A benchmark of a small function times the copy inlined into its loop: keep the measured body out of line, or the benchmark's concrete types change the code](measure.md#a-benchmark-of-a-small-function-times-the-copy-inlined-into-its-loop-keep-the-measured-body-out-of-line-or-the-benchmarks-concrete-types-change-the-code)
 - [A benchmark input that repeats every iteration trains the branch predictor: time a size it cannot learn as well](measure.md#a-benchmark-input-that-repeats-every-iteration-trains-the-branch-predictor-time-a-size-it-cannot-learn-as-well)
+- [Time a server with its background jobs off: a job left waiting in the copied data starts with it and holds the database](measure.md#time-a-server-with-its-background-jobs-off-a-job-left-waiting-in-the-copied-data-starts-with-it-and-holds-the-database)
+- [A test's made-up path beside real temp files sorts by where TMPDIR is: give it a name that sorts first anywhere](measure.md#a-tests-made-up-path-beside-real-temp-files-sorts-by-where-tmpdir-is-give-it-a-name-that-sorts-first-anywhere)
 
 ## Modules
 
@@ -63,6 +67,8 @@ Written by a script from private notes; never edited here.
 - [Keep a matched row at the write with a fill-only upsert: overwriting it and putting it back after keeps the overwrite when anything stops between](modules.md#keep-a-matched-row-at-the-write-with-a-fill-only-upsert-overwriting-it-and-putting-it-back-after-keeps-the-overwrite-when-anything-stops-between)
 - [Read what a handler needs before its row cursor opens: on a pool of one connection a query inside it waits forever](modules.md#read-what-a-handler-needs-before-its-row-cursor-opens-on-a-pool-of-one-connection-a-query-inside-it-waits-forever)
 - [Read a batch before its SQLite transaction opens: a writer that reads files with the lock held starves every other process's writes](modules.md#read-a-batch-before-its-sqlite-transaction-opens-a-writer-that-reads-files-with-the-lock-held-starves-every-other-processs-writes)
+- [Put a JSON id list first with CROSS JOIN: with statistics SQLite can walk the whole list once per row of the big table](modules.md#put-a-json-id-list-first-with-cross-join-with-statistics-sqlite-can-walk-the-whole-list-once-per-row-of-the-big-table)
+- [Triggers that keep rows equal start each other: every insert in them takes OR IGNORE](modules.md#triggers-that-keep-rows-equal-start-each-other-every-insert-in-them-takes-or-ignore)
 
 ## Processes
 

@@ -93,7 +93,7 @@ export function store(tgt: HTMLInputElement, lay: HTMLSelectElement): void {
 
 ## The page's copy of a search grammar reads every spelling the server takes
 
-**Applies:** dom · **Recorded cases:** 1
+**Applies:** dom · **Recorded cases:** 2
 
 A search box whose server parses a small query language usually has a second, smaller reader of the
 same language in the page: the one that finds the word under the caret to suggest names, or turns a
@@ -105,7 +105,7 @@ pick from the list writes back what was typed, so the box keeps the person's spe
 
 ## A GET form sends only the fields that are filled: drop the empty ones on formdata, for GET forms alone
 
-**Applies:** html, dom · **Recorded cases:** 1
+**Applies:** html, dom · **Recorded cases:** 2
 
 A browser sends every field of a GET form, an empty one too, as `name=`. A search page with a few selects
 and a box makes a URL that lists each control, and the person reading it cannot tell which one meant

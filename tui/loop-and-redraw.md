@@ -40,7 +40,7 @@ the next tick to one period after it, so input adds no frames on top of the rate
 
 ## Coalesce redraws and close every synchronized frame
 
-**Applies:** terminal · **Caught by:** a draw counter while a child floods output · **Recorded cases:** 1
+**Applies:** terminal · **Caught by:** a draw counter while a child floods output · **Recorded cases:** 2
 
 A source that can fire thousands of times a second (a child's output, file events) must
 not cause a draw per event. Let its notification arm a short timer (about one frame);
@@ -174,3 +174,31 @@ still runs, the next frame finds the stamp unchanged and the worker gone, and X 
 old order until something unrelated touches it. Store what X was last done with (the stamp, or the input
 itself) only when X runs; while waiting, store nothing. And test exactly that interleaving: write, frame, end
 of mark, frame.
+
+## A scripted chain of the program's own actions waits for the pane and for its own jobs, not for the call to return
+
+**Applies:** general · **Caught by:** pty tests of a chain that copies and then looks at the target · **Recorded cases:** 1
+
+`mark *.jpg`, `copy`, `go back` as one key looks like calling three actions in a row. Each returns at once: the copy
+has only been queued, the folder change has only been asked of the pane's reader. The third step then acts on the
+state before the first.
+
+What worked: run a step through the same arm that takes a key, so every outcome of an action is handled as always.
+Then ask three things on each turn of the loop. No box is open. No job started since the step (ids from the counter's
+next value, taken before the step) still runs. And the pane is up to date: send its reader a numbered marker behind
+everything it has queued, and wait until the marker comes back. A sleep or "the listing changed" does not say that; a
+folder without a change never sends one.
+
+A chain stops on failure, so it needs to know one. Actions that say "not a folder" in the same grey line as "3 files
+marked" look like a success. Give failures their own channel and make a step that should have started a job but did
+not a failure too. Say why the chain stopped only after the failed job's own box is closed: the key that closes it
+clears messages.
+
+## A search over a list that still grows runs in slices of a few milliseconds on the loop, never in a thread of its own
+
+**Applies:** general · **Caught by:** designing a filter over a tree that a thread is still reading · **Recorded cases:** 1
+
+A search thread needs the rows too: a second copy, or a lock it holds while the screen wants to draw. On the loop the
+search takes the lock for one slice, notes the index it reached and gives the loop back. Every key is answered within
+a slice, whatever the size of the tree, rows the reader adds later are searched when their turn comes, and a changed
+text starts over at the first row, which costs one index and the list of hits.

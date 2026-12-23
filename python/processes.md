@@ -44,10 +44,10 @@ with tempfile.TemporaryDirectory() as started_in, tempfile.TemporaryDirectory() 
 
 ## Never let an error look like an empty result
 
-**Applies:** python · **Caught by:** a test that makes the result builder (or the helper process) raise and expects an error, not an empty list · **Recorded cases:** 7
+**Applies:** python · **Caught by:** a test that makes the result builder (or the helper process) raise and expects an error, not an empty list · **Recorded cases:** 8
 
 "Nothing found" is a normal answer, so code that turns failures into it hides
-bugs as data. A made-up value does the same. Four Python ways to do it:
+bugs as data. A made-up value does the same. Five ways to do it:
 - `except Exception: pass` around building results turns any bug in that code,
   an `AttributeError` included, into a missing result.
 - Reading exit status 1 of a helper as "no results": an uncaught Python
@@ -57,6 +57,9 @@ bugs as data. A made-up value does the same. Four Python ways to do it:
   `None` in place.
 - A loop that stops at its iteration cap and returns what it has, in the same
   shape as a finished run.
+- A fallback list whose servers do not all hold the same data: a regional mirror
+  answers a question about elsewhere with status 200 and an empty list, which is
+  true of its data and false of the world.
 
 Catch only the exception you expect, by name, and count what you skip. A
 helper you own reports "nothing found" with a status of its own (0 and no
@@ -113,7 +116,7 @@ assert None in data                    # the dump then fails on None.strftime; f
 
 ## A batch run caps its own memory
 
-**Applies:** general · **Caught by:** a run over twice the input that compares peak RSS, and a smoke run with a tiny per-worker cap · **Recorded cases:** 4
+**Applies:** general · **Caught by:** a run over twice the input that compares peak RSS, and a smoke run with a tiny per-worker cap · **Recorded cases:** 6
 
 A tool that works through a large input, or fans out workers, enforces a memory
 budget itself:
@@ -125,7 +128,13 @@ budget itself:
 - a session's own probes and one-off runs count too: capped from the first run,
   peak RSS measured on a small n before the run scales (`/usr/bin/time -f %M`),
   spill written to a real disk (a tmpfs `/tmp` is RAM), and a run that ends
-  without output looked up in `journalctl -k` before it runs again.
+  without output looked up in `journalctl -k` before it runs again;
+- a test repeated in a loop, or several test runs at once, is a batch run
+  too, however small the test: one copy measured first, then two at once,
+  inside the limit, with `--basetemp` on a real disk, and never more copies
+  while `/proc/pressure/memory` shows `full` above a few percent. Copies x
+  processes per copy x memory per process has to fit into what is free with
+  swap counted as zero; a test that opens a process pool multiplies.
 
 A runbook line saying "watch the memory" is not a cap. Without one, a leak or a
 full load meets the kernel's OOM killer, and on a desktop that can take the
@@ -1098,9 +1107,36 @@ def preflight(used, configured):
 print(preflight(used=["sh"], configured=["sh", "no-such-viewer-xyz"]))  # [] and "missing"
 ```
 
+## Until the imports are done, Ctrl-C ends the process at once
+
+**Applies:** python · **Seen on:** Python 3.14, pydantic 2 · **Caught by:** a loop that starts the program and sends SIGINT after a random delay between 0 and the end of its start, and fails when it does not exit · **Recorded cases:** 1
+
+SIGINT becomes a `KeyboardInterrupt` in whatever code runs at that moment. While libraries load, that can be a C function
+that tries something, ignores any exception and goes on; the interrupt is gone and the program runs as if nobody had asked.
+Nothing is begun during the imports, so nothing needs cleaning up: install a handler that calls `os._exit(130)`, import, then
+put `signal.default_int_handler` back. Whoever sends the signal also waits for the exit and sends it again.
+
+```python
+import os
+import signal
+
+
+def main() -> int:
+    signal.signal(signal.SIGINT, lambda *_: os._exit(130))   # nothing is begun yet
+    import json   # stands for the libraries that take long to load
+
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    print(json.dumps({"ready": True}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
 ## Two processes that replace one file each write their own temp file
 
-**Applies:** python · **Caught by:** a test with two writer threads and a reader on the same file, asserting no exception and a whole file at the end · **Recorded cases:** 1
+**Applies:** python · **Caught by:** a test with two writer threads and a reader on the same file, asserting no exception and a whole file at the end · **Recorded cases:** 2
 
 The temp-then-`os.replace` pattern makes a replace whole only against a crash. When two processes replace the same
 file, a fixed temp name (`path.with_suffix(".tmp")`, `name + ".tmp"`) is shared between them. Both open it with
@@ -1598,6 +1634,62 @@ r.close()
 assert r.got == b"first\nlast\n"
 ```
 
+## A reader of a pty that also writes to it never waits in the write
+
+**Applies:** general · **Seen on:** Python 3.14, Linux 7.3 (Arch), a pty probe with a reader thread (bench_kit, 2026-12-23) · **Caught by:** a child that asks 20,000 times and reads no answer · **Recorded cases:** 1
+
+A terminal's input has room for a few KB (14 to 21 KB measured on Linux). A program that sends questions (`CSI 6n`, where
+is the cursor) and does not read the answers fills it, and then `os.write` on the master waits. If that write stands in
+the thread that reads, nobody reads the program's output any more: the program stops as well, and both wait for good.
+The same goes for keys sent from another thread while it holds a lock the reader needs. Set the master non-blocking,
+keep what did not fit in one queue in the order it was sent, hand it over when `select` says there is room, and give
+the queue a limit whose end is an error with words.
+
+```python
+# BAD
+def reader(fd):
+    while chunk := os.read(fd, 65536):
+        for question in questions(chunk):      # a program asks where the cursor is, or what the terminal can do
+            os.write(fd, answer(question))     # the program does not read: this waits, and nobody reads `fd` any more
+        show(chunk)
+```
+
+```python
+import os
+import pty
+import select
+import subprocess
+import sys
+
+ASK, ANSWER, MOST = b"\x1b[6n", b"\x1b[1;1R", 1 << 16
+CHILD = 'import os, signal, tty; tty.setraw(0); [os.write(1, b"\\x1b[6n") for _ in range(10000)]; os.write(1, b"done"); signal.pause()'
+
+master, slave = pty.openpty()
+child = subprocess.Popen([sys.executable, "-I", "-c", CHILD], stdin=slave, stdout=slave)   # asks 10,000 times, reads nothing
+os.close(slave)
+os.set_blocking(master, False)                 # a full terminal raises BlockingIOError, the reader goes on
+unsent, tail = bytearray(), b""
+while not tail.endswith(b"done"):
+    readable, writable, _ = select.select([master], [master] if unsent else [], [], 10)
+    if not readable and not writable:
+        raise TimeoutError("nothing to read for 10 s")
+    if readable:
+        text = tail + os.read(master, 65536)
+        unsent += ANSWER * text.count(ASK)
+        tail = text[-3:] if not text.endswith(b"done") else text[-4:]   # 3 bytes: a question cut in two, never a whole one
+        if len(unsent) > MOST:
+            raise RuntimeError(f"the program does not read its input: {len(unsent)} bytes wait")
+    if writable:
+        try:
+            del unsent[:os.write(master, unsent[:4096])]
+        except BlockingIOError:
+            pass
+child.kill()                                   # it would stay, as a real program does
+child.wait(10)
+os.close(master)
+print("its last text was seen;", len(unsent), "bytes of answers it never read")
+```
+
 ## Closing a socket another thread reads: `shutdown()` first, then join the reader, then `close()`
 
 **Applies:** general · **Seen on:** Python 3.14, Linux 7.3 · **Recorded cases:** 1
@@ -1721,5 +1813,58 @@ with tempfile.TemporaryDirectory() as d:
             except OSError:
                 continue
         assert str(typed) not in links  # the unresolved compare sees nobody
+print("ok")
+```
+
+## A build that writes a set of files also removes what left the set
+
+**Applies:** general · **Caught by:** a test that puts a foreign file into the output first · **Recorded cases:** 1
+
+An output folder that is only written to keeps every file it ever held. When the set comes from a source that
+changes (the pictures a page shows, one file per record), each build also deletes the files that are no longer in
+it. It deletes only in a folder it made itself (or found empty): it puts a marker file there before anything else, and
+refuses with an error a folder that is not empty and has no marker. Without that, one call with a wrong path deletes a
+person's files (the same rule as
+[Remove only the directory your program owns](#remove-only-the-directory-your-program-owns-never-rmtree-a-directory-the-caller-passed)).
+An output from before the marker is refused too: a person looks at it and adds the marker, never the build. A clean
+build in a fresh directory never shows the leftovers, so test on an output that already holds one.
+
+```python
+import pathlib
+import tempfile
+
+MARKER = ".made-by-publish"  # your build's own name: another tool's marker does not count
+
+
+def publish(out, files):
+    """Make `out`, a folder only this build writes to, hold exactly `files` (name -> bytes)."""
+    out.mkdir(parents=True, exist_ok=True)
+    if not (out / MARKER).exists():
+        if any(out.iterdir()):
+            raise FileExistsError(f"{out} is not empty and has no {MARKER}: not made by this build")
+        (out / MARKER).touch()
+    for name, data in files.items():
+        (out / name).write_bytes(data)
+    for old in out.iterdir():  # after the writes: a file that stays is never missing
+        if old.name not in files and old.name != MARKER:
+            old.unlink()
+
+
+with tempfile.TemporaryDirectory() as d:
+    out = pathlib.Path(d, "assets")
+    publish(out, {"a.png": b"1", "secret.png": b"2"})
+    publish(out, {"a.png": b"1"})
+    assert sorted(p.name for p in out.iterdir()) == [MARKER, "a.png"]
+
+    photos = pathlib.Path(d, "photos")  # a person's folder, passed by mistake
+    photos.mkdir()
+    (photos / "mine.jpg").write_bytes(b"3")
+    try:
+        publish(photos, {"a.png": b"1"})
+    except FileExistsError:
+        pass
+    else:
+        raise AssertionError("published into a folder it did not make")
+    assert [p.name for p in photos.iterdir()] == ["mine.jpg"]
 print("ok")
 ```

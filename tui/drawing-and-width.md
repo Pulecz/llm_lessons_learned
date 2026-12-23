@@ -219,6 +219,33 @@ drawn and a cursor moved onto them is invisible. Clamp the box to the area it op
 that holds the cursor, mark the side with more (` more ` in the border), and offset each click zone by the window's
 first item.
 
+## A block's style covers its whole area, not its border
+
+**Applies:** ratatui · **Seen on:** ratatui 0.30.2 · **Caught by:** a test that reads the style of a cell of the text, or a capture with its colours (`tmux capture-pane -e`) · **Recorded cases:** 1
+
+`Block::style`, and with it every `Stylize` shorthand on a block (`.dim()`, `.red()`,
+`.on_black()`), paints all of the area the block is drawn on, inside too. What is drawn into
+`inner(area)` afterwards sets only the colours it names and adds its modifiers, so a `DIM` or
+`BOLD` from the block stays on all of the text. A line that is only a frame gets
+`border_style`; a title `title_style`.
+
+```rust
+// BAD: the pane's text is dim as well
+let edge = Block::new().borders(Borders::LEFT).dim();
+```
+
+```rust
+use ratatui::style::Style;
+use ratatui::widgets::{Block, Borders};
+
+/// Only the line is dim.
+pub fn edge() -> Block<'static> {
+    Block::new()
+        .borders(Borders::LEFT)
+        .border_style(Style::new().dim())
+}
+```
+
 ## A screen reader hears the diff, not the screen
 
 **Applies:** ratatui · **Seen on:** ratatui 0.30.2, ratatui-core 0.1.2, crossterm 0.29.0 · **Caught by:** the kernel's speakup on a Linux console with its soft synthesizer's text logged (`speakup_soft`, `/dev/softsynthu`), and the program's raw bytes from a pty · **Recorded cases:** 2
@@ -240,3 +267,17 @@ item (the cursor row's name, the focused field, after the caret), never where th
 write ended; and keep one thing in the highlight colour at a time, dimming the pane's bar
 while a menu or a box has focus. Box-drawing and block characters and private-use icons
 are silent in espeak-ng; another synthesizer may speak them.
+
+## Header lines in a list: the cursor stays an entry index, only drawing, scrolling and the mouse count lines
+
+**Applies:** general · **Caught by:** unit tests over the line map, a pty test that clicks the row under a header · **Recorded cases:** 1
+
+The cheap way to put `Today` and `Yesterday` into a file list is to add rows of another kind to the list. Then every
+place that takes the cursor for an entry (marks, a range, "N of M", select by pattern, the copy) has to ask what it is
+standing on, and the one that forgets copies the wrong file. Keep the list as it is and make the headers when drawing:
+one function gives, for the sorted entries, the lines with their entry or their header. Drawing, "keep the cursor in
+sight", page keys and hit zones read that map; nothing else knows.
+
+Three things bite. A click that is turned into N cursor steps must count entries, not lines. The first entry of a
+group wants its header in sight too when the cursor moves up to it. And a view that scrolls by columns or by rows of
+tiles divides the offset, so one header line is rounded away.

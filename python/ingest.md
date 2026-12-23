@@ -84,7 +84,7 @@ assert len(fetch_full(lambda: next(replies), lambda: t)) == 105   # header + new
 
 ## Catch `RecursionError` too when parsing untrusted TOML or JSON
 
-**Applies:** python · **Seen on:** Python 3.14.8 (`tomllib` from 498 levels, `json` from 52,114) · **Caught by:** a test that feeds the parser 1,000 bytes of nested brackets · **Recorded cases:** 1
+**Applies:** python · **Seen on:** Python 3.14.8 (`tomllib` from 498 levels, `json` from 52,114) · **Caught by:** a test that feeds the parser 1,000 bytes of nested brackets · **Recorded cases:** 2
 
 `tomllib` and `json` parse nesting by recursion, and too deep a document
 raises `RecursionError`, not `TOMLDecodeError` or `JSONDecodeError`. `tomllib`
@@ -1034,7 +1034,7 @@ first is about unpacking, the second is a check before the open.
 
 ## A pattern `X.*Y` searched in text a stranger wrote is quadratic: find X, then search Y from its end
 
-**Applies:** python · **Caught by:** each pattern over 32 KB of its own first word, with a time limit · **Recorded cases:** 1
+**Applies:** python · **Caught by:** each pattern over 32 KB of its own first word, with a time limit · **Recorded cases:** 2
 
 `re.search(r"curl[^\n]*\|\s*sh", line)` tries every `curl` as a start, and from
 each one runs to the end of the line. A line of nothing but `curl ` takes time by
@@ -1104,4 +1104,217 @@ with tempfile.TemporaryDirectory() as repo:
     git(repo, "add", "--", "1:x")
     assert git(repo, "show", ":1:x").returncode != 0
     assert git(repo, "show", ":0:1:x").stdout == "staged\n"
+```
+
+## Never `split()` a whole file a stranger wrote: each word or line becomes an object, about 20 bytes for one of input
+
+**Applies:** python · **Caught by:** a test with `tracemalloc` over a file of two-character words · **Recorded cases:** 1
+
+A string of two characters takes about 50 bytes, and its place in the list 8 more. So
+`text.split()`, `splitlines()` or `re.split()` over 100 MB of tiny words takes about
+2 GB, and `" ".join(text.split())` is how everyone compares without regard to white
+space. When a stranger chooses the file, he chooses the words. Do the work on one
+string: `str.translate` with a table that drops white space, or `count(b"\n")` to
+answer the question before any line is looked at. A size limit on the archive does not
+help, since the limit is what is multiplied by twenty.
+
+```python
+# BAD
+return quote in " ".join(text.split())
+```
+
+```python
+import tracemalloc
+
+
+def peak(call):
+    tracemalloc.start()
+    call()
+    top = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    return top
+
+
+WHITE = dict.fromkeys(i for i in range(0x3001) if chr(i).isspace())
+text = "ab " * 300_000                      # 0.9 MB, as a stranger may send it
+assert peak(lambda: " ".join(text.split())) > 15 * len(text)
+assert peak(lambda: text.translate(WHITE)) < 3 * len(text)
+
+
+def all_lines_came(data, came):             # {number: text} of the lines a reader returned
+    if data.count(b"\n") > len(came):      # asked before the split
+        return False
+    lines = data.decode().split("\n")
+    return all(came.get(n) == line for n, line in enumerate(lines[:-1] if not lines[-1] else lines, 1))
+
+
+big = b"ab\n" * 300_000
+assert not all_lines_came(big, {1: "ab"})
+assert peak(lambda: all_lines_came(big, {1: "ab"})) < 10_000
+assert all_lines_came(b"a\nb\n", {1: "a", 2: "b"})
+```
+
+## Give a download a limit in bytes and one for its whole time: the `timeout` of urllib counts for one read of the socket
+
+**Applies:** python · **Caught by:** a real local server that sends a header, a chunk's size or the body one byte at a time, and a redirect that has a large body · **Recorded cases:** 1
+
+`urlopen(url, timeout=5)` waits at most five seconds for each read of the socket. An answer that sends one byte
+every four seconds never runs into it, and `response.read()` returns when the other side is
+done, with as much as it cares to send. `read(n)` limits the size, but it waits until it has n bytes, and
+unlike `read()` it does not say when the answer ended before its Content-Length: what is left in
+`response.length` at the end is what did not come. `IncompleteRead` is no `OSError`: catch
+`http.client.HTTPException` too.
+
+A clock that your loop looks at between two `read1(n)` is not enough. `http.client` reads the status line, the
+headers, the size of each chunk and the lines after the last chunk by itself, in as many reads of the socket as they
+take, and none of your code runs in between. Put the clock under it, at each read of the socket: a raw reader that asks
+the clock, handed over through `response_class`. And before `urllib` follows a redirect it reads that answer's whole
+body, without a limit: close it in `redirect_request`. The size stays with the loop.
+
+Not covered by this: the name lookup, the connecting, and the one read that is under way when the time ends.
+
+```python
+# BAD
+with urllib.request.urlopen(url, timeout=5) as response:
+    body = response.read()
+
+# BAD too: a slow header or chunk size never comes back to this loop
+while part := response.read1(1 << 20):
+    if time.monotonic() > end:
+        raise TimeoutError
+```
+
+```python
+import http.client
+import io
+import socket
+import threading
+import time
+import types
+import urllib.request
+
+
+class Clocked(io.RawIOBase):
+    """The bytes of one connection, and no read of them once `end` has passed."""
+
+    def __init__(self, sock, end):
+        super().__init__()
+        self.raw, self.end = sock.makefile("rb", buffering=0), end
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if time.monotonic() > self.end:
+            raise TimeoutError("the answer took too long")
+        return self.raw.readinto(buffer)
+
+    def close(self):
+        self.raw.close()
+        super().close()
+
+
+class ClockedHTTP(urllib.request.HTTPSHandler, urllib.request.HTTPHandler):
+    def __init__(self, seconds):
+        super().__init__()
+        self.end = time.monotonic() + seconds       # one clock, redirects included
+
+    def connection(self, kind):
+        def connect(host, **options):
+            made = kind(host, **options)
+            made.response_class = self.response
+            return made
+        return connect
+
+    def response(self, sock, *args, **options):
+        reader = io.BufferedReader(Clocked(sock, self.end))
+        return http.client.HTTPResponse(types.SimpleNamespace(makefile=lambda mode: reader), *args, **options)
+
+    def http_open(self, req):
+        return self.do_open(self.connection(http.client.HTTPConnection), req)
+
+    def https_open(self, req):
+        return self.do_open(self.connection(http.client.HTTPSConnection), req, context=self._context)
+
+
+class Redirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        fp.close()                                  # else urllib reads that whole body first
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def download(url, limit, seconds):
+    opener = urllib.request.build_opener(ClockedHTTP(seconds), Redirects)
+    with opener.open(url, timeout=5) as response:   # 5: for one read of the socket
+        body = bytearray()
+        while part := response.read1(1 << 20):
+            body += part
+            if len(body) > limit:
+                raise ValueError(f"more than {limit} bytes")
+        if response.length:                         # read1() and read(n) say nothing of an answer cut short
+            raise http.client.IncompleteRead(bytes(body), response.length)
+        return bytes(body)
+
+
+OK = b"HTTP/1.1 200 OK\r\n"
+ANSWERS = {                                         # path: (sent at once, then sent one byte at a time)
+    "/whole": (OK + b"Content-Length: 3\r\n\r\nabc", b""),
+    "/cut": (OK + b"Content-Length: 9\r\n\r\nabc", b""),
+    "/header": (OK + b"X: ", b"a" * 99),
+    "/chunk": (OK + b"Transfer-Encoding: chunked\r\n\r\n", b"0" * 99),
+    "/moved": (b"HTTP/1.1 302 Found\r\nLocation: /whole\r\nContent-Length: 999999999\r\n\r\n", b"a" * 99),
+}
+
+
+def serve(listener):
+    while True:
+        try:
+            peer, _ = listener.accept()
+        except OSError:
+            return
+        with peer:
+            first, slow = ANSWERS[peer.recv(4096).split()[1].decode()]
+            try:
+                peer.sendall(first)
+                for i in range(len(slow)):
+                    peer.sendall(slow[i:i + 1])
+                    time.sleep(0.02)
+            except OSError:
+                pass                                # the client had enough
+
+
+listener = socket.create_server(("127.0.0.1", 0))
+threading.Thread(target=serve, args=(listener,), daemon=True).start()
+base = f"http://127.0.0.1:{listener.getsockname()[1]}"
+assert download(base + "/whole", 3, 60) == b"abc"
+assert download(base + "/moved", 3, 60) == b"abc"   # and nothing of the redirect's own body is waited for
+for path, limit, error in (("/cut", 9, http.client.IncompleteRead), ("/whole", 2, ValueError),
+                           ("/header", 9, TimeoutError), ("/chunk", 9, TimeoutError)):
+    began = time.monotonic()
+    try:
+        download(base + path, limit, 0.3)
+    except error:
+        assert time.monotonic() - began < 1, path
+        continue
+    raise AssertionError(path)
+listener.close()
+```
+
+## `re.I` takes four characters out of `[^\x00-\x7f]`: write both cases into the class instead
+
+**Applies:** python · **Seen on:** Python 3.14 · **Caught by:** random text through the pattern · **Recorded cases:** 1
+
+With `re.IGNORECASE` a character also counts as its other case, and four characters outside ASCII have an ASCII one:
+U+0130 and U+0131 (the Turkish i's), U+017F (long s) and U+212A (the Kelvin sign). So `[^\x00-\x7f]` does not match
+them, `[a-z]` does, and a pattern that says "everything that is not ASCII" has holes. Leave the flag off where a class
+means a range of code points, and write `[0-9a-fA-F]` out; or set `re.ASCII` with it.
+
+```python
+import re
+
+assert re.match(r"[^\x00-\x7f]", "\u0130")
+assert not re.match(r"[^\x00-\x7f]", "\u0130", re.I)  # the hole
+assert len("\u0130".lower()) == 2
+assert re.match(r"%[0-9a-fA-F]{2}|[^\x00-\x7f]", "\u0130")
+assert re.match(r"[^\x00-\x7f]", "\u0130", re.I | re.A)
 ```

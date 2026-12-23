@@ -753,7 +753,7 @@ wait for that count to grow, and only then read the section's other counts.
 
 ## A test suite leaves its temp files in /tmp until a check fails on them: pytest keeps three runs, and `--basetemp` is never cleared at the end
 
-**Applies:** python · **Caught by:** a test recipe that gives the suite a temp root of its own and fails on a file left there · **Recorded cases:** 4
+**Applies:** python · **Caught by:** a test recipe that gives the suite a temp root of its own and fails on a file left there · **Recorded cases:** 5
 
 pytest keeps the `tmp_path` dirs of its last three runs under `/tmp/pytest-of-$USER`, and a
 `tempfile.mkdtemp` made at import in a conftest is never removed. Nothing fails, so the pile goes unseen.
@@ -1136,3 +1136,64 @@ with tempfile.TemporaryDirectory() as repo:
     print("next:", files(repo, next_commit_tree(repo)))      # ['new.py', 'old.py']
     print("index untouched:", subprocess.run([*git, "status", "--short"], capture_output=True, text=True).stdout.split())
 ```
+
+## A Bus error in a test that maps a file means a full disk or quota, often `/tmp`: look at the free space before the code, and reserve a mapped file with `posix_fallocate`
+
+**Applies:** python · **Seen on:** python 3.14.10, python-osmium 4.4.0, libosmium 2.23.1 · **Recorded cases:** 1
+
+`ftruncate` to a larger size and `mmap` both succeed on a full filesystem: the file is sparse and takes no space yet.
+The space is taken when a page is first written, and there the kernel has no call to return an error from, so it sends
+SIGBUS and the process dies without an exception. pytest prints `Fatal Python error: Bus error` and the test it was in;
+a plain script prints nothing and exits with -7. pytest's `tmp_path` is under `/tmp` by default. On many distributions
+`/tmp` is a tmpfs; it can carry a quota per user, and every other program of the user shares it. So before reading the
+code: `df -h /tmp`, then the suite again with `TMPDIR` on a real disk. In code that maps a file it writes, reserve the
+space first with `os.posix_fallocate`: a full disk is then an `OSError` with a text.
+
+```python
+import mmap
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+
+# A write to a mapped page the file cannot back, here because the file was cut short; a full tmpfs ends the same way.
+BAD = '''
+import mmap, os, sys
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)
+os.ftruncate(fd, 8192)
+m = mmap.mmap(fd, 8192)
+os.ftruncate(fd, 0)
+m[0] = 1
+'''
+
+
+def mapped(path, size):
+    """A writable map whose space is reserved: a full disk raises OSError here, not SIGBUS later."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT)
+    try:
+        os.posix_fallocate(fd, 0, size)
+        return mmap.mmap(fd, size)
+    finally:
+        os.close(fd)
+
+
+with tempfile.TemporaryDirectory() as d:
+    r = subprocess.run([sys.executable, "-c", BAD, os.path.join(d, "bad")], capture_output=True, text=True)
+    print("exit", r.returncode, r.returncode == -signal.SIGBUS, "stderr:", repr(r.stderr))  # exit -7 True stderr: ''
+    m = mapped(os.path.join(d, "good"), 8192)
+    m[0] = 1
+    m.close()
+```
+
+## A reference read through the reader under test agrees with its bug: read the expected values another way
+
+**Applies:** general · **Caught by:** asking of each check which code produced the expected value · **Recorded cases:** 1
+
+A check compares two values. When both come through the same loader, a fault of
+the loader is in both and they agree. Take the expected value from the file by
+another route: another library, the bytes, a formula. Agreement between
+neighbours is no substitute: two tiles bent by the same curve still meet. A
+16-bit greyscale PNG is a trap of its own in Blender: it loads as an sRGB
+picture, so numbers stored in it are converted before `Image.pixels` or a
+texture sees them. Set `image.colorspace_settings.name = "Non-Color"` first.

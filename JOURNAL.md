@@ -6,5 +6,6 @@ Runs alongside `git log`: what changed and why, in plain English, with what each
 ## Index (newest first)
 | #    | date       | title | commits | decisions |
 |------|------------|-------|---------|-----------|
+| 0002 | 2026-12-23 | The lessons are synced before the review | this | D-003 |
 | 0001 | 2026-12-23 | The examples are free to copy | this | D-008 |
 | 0000 | 2026-12-22 | The first version: 769 lessons for eight kinds of code | this | D-001 to D-007 |

@@ -19,6 +19,30 @@ fallback with its note, a check after the loop. Keep a sequence of checks whose 
 inline. Draft the split in a scratch copy and read it before committing, because the lint cannot
 tell the two kinds apart.
 
+## A big source file is split in two releases: moves first, proven by a text compare, then the long functions
+
+**Applies:** rust · **Caught by:** `cargo hack check --each-feature` finds the lost gates; nothing finds the rest · **Recorded cases:** 1
+
+Moving code and changing code in one step hides the change. First move whole functions with a script and
+prove it: a second script compares the text of every function before and after, without indentation and
+`pub(crate)`, and names each one that differs. Release that. Cut the long functions in the next release;
+a fault then says by itself which half it came from.
+
+What a move breaks in Rust, and what to do about it:
+
+- **Feature gates.** An import that was used by a `#[cfg(feature = "video")]` function stood beside other
+  users in the big file. Alone in a new file it is unused, or missing, in the build without the feature.
+  The full build is silent. Check each feature alone after every move.
+- **Private fields.** A field is seen by the module that defines it and the modules below it. Keep the
+  state struct in the parent file and put the new files under it; in a sibling file each field needs a
+  `pub(crate)`.
+- **File names.** `mod.rs`-free folders invite a second `bar.rs` or `frame.rs`. Logs and panics print the
+  name, so keep names unique across the workspace.
+
+Before a table, a reader or a command line is cut, write down what the old one answers: every command with
+its group and phrase, every key, the words and the exit code for a few thousand command lines. The new one
+must print the same list. Mask process ids and socket paths first, or everything differs.
+
 ## A store that gains a second tenant gets a folder per tenant, not a filter: every uniqueness check and listing would need the filter
 
 **Applies:** general · **Recorded cases:** 1
@@ -219,3 +243,36 @@ unrelated input moves the key. Either the setting goes into the key (a stamp bum
 setter is enough), or it is made constant in fact: set once at startup, before anything can
 ask, with no setter reachable later. Say which in a comment at the memo, and test the memo
 across a change of every input it has.
+
+## A property of an enum's variants is one method with a full `match`, not a `matches!` list where it is asked: a new variant then stops the build
+
+**Applies:** rust · **Caught by:** `clippy::wildcard_enum_match_arm` for a `_` arm; nothing sees a `matches!` list · **Recorded cases:** 1
+
+`matches!(command, A | B)` answers "no" for every variant that nobody listed, the ones added next year included. The compiler
+checks a `match` without a `_` arm, so ask the question there, once, next to the enum:
+
+```rust
+// BAD: two places route by list; a new Load variant goes to the wrong player and nothing complains
+if matches!(command, Command::Load { .. } | Command::LoadClips { .. }) { return self.window(command); }
+```
+
+```rust
+pub enum Command {
+    Load(String),
+    LoadClips(String),
+    Pause,
+}
+
+impl Command {
+    /// The window answers this one itself; every other goes to the player with the keys.
+    #[must_use]
+    pub const fn is_for_window(&self) -> bool {
+        match self {
+            Self::Load(_) | Self::LoadClips(_) => true,
+            Self::Pause => false,
+        }
+    }
+}
+```
+
+A short `matches!` stays right for a question about one variant.

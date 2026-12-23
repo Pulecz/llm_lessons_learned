@@ -194,7 +194,7 @@ mounted `usrquota` has room in `df` that the user cannot have.
 
 ## A lone Esc gets a pause before the next key
 
-**Applies:** terminal · **Caught by:** a pty test that timed out on its next expect, once in three full runs · **Recorded cases:** 3
+**Applies:** terminal · **Caught by:** a pty test that timed out on its next expect, once in three full runs · **Recorded cases:** 4
 
 A terminal sends Esc as one `ESC` byte, and most other keys (F-keys, arrows, Alt+x) as
 sequences that start with `ESC`. A reader that gets `ESC` alone cannot tell Esc from the
@@ -279,3 +279,47 @@ small patch where the picture must land until its pixels show (a test pattern's 
 colours are easy to count), fail when they never do, and report the time as a span: from the
 start of the last grab without the picture to the end of the first with it. A whole-window grab
 is slow (111-144 ms at 2560x1600 through grim), so the patch keeps the span short.
+
+## A temp folder shown on screen has digits in its name, not letters
+
+**Applies:** ratatui · **Caught by:** a gate red once in about eight runs, the awaited word on the screen · **Recorded cases:** 1
+
+ratatui sends only the cells that changed. When the pane's title holds a random folder name (`/tmp/.tmpKx3fQa`) and
+the next frame puts text over it, a cell where both have the same letter is not sent, and the word the test waits for
+arrives as `Bo_kmarks`. The name is new each run, so the failure is rare and never repeats. Name such folders with
+digits only (`tempfile::Builder::new().prefix("t").rand_bytes(0)` and a counter, or digits picked by the test), and
+wait for words without digits.
+
+## After a full redraw the blanks are not sent: a pty test expects one word, never two
+
+**Applies:** ratatui · **Caught by:** a new pty test that timed out with the awaited text on the screen · **Recorded cases:** 1
+
+ratatui compares a frame with the one before and sends the cells that differ. After `Terminal::clear` the frame before
+is all blanks, so every space of the new one is equal and skipped: `1 renamed, 1 moved` arrives as `1`, a cursor move,
+`renamed,`, a cursor move and so on, and an expect for the whole text never matches, however long it waits. While a
+dialog opens over a full screen the spaces are sent, because they overwrite something, so the same expect works in one
+test and not in the next. Expect one word without spaces, one that no earlier frame drew, or feed the bytes to a
+terminal emulator and look at its screen.
+
+## A pty wait that times out saves the bytes drawn since the last match, escape sequences replaced by a bar
+
+**Applies:** terminal · **Caught by:** three guesses at redraws, each wrong · **Recorded cases:** 1
+
+The error of an expect says only that a word did not come. The cause is one of three: the word was split by the
+renderer, another screen is up, or the keys before it did something else. The bytes tell them apart in one look, a
+second run does not. Read everything that is waiting (`(?s).+`), drop colours, turn every other sequence into `|`, and
+print the last 2000 characters.
+
+## A refactor that must change nothing is checked by driving the old and the new build in lockstep, colours included
+
+**Applies:** any TUI · **Caught by:** planning a move of 3,600 lines · **Recorded cases:** 1
+
+Unit tests moved along with the code say that the parts still work. Whether the program is the same is a question for
+two binaries. Start each in its own tmux with its own home folder of the same shape, send a key to both, wait for the
+step's expected word on both, and compare the screens. Keep the colours (`capture-pane -e`): a cursor or a mark that
+moved is often only a colour.
+
+First run the old build against itself. What differs there is the script's to mask: clocks, dates, speeds, free space,
+inode numbers, a tip that turns with the pid, the names of the two root folders. A mask that uses `\b` misses text
+right behind a colour code, which ends in the letter `m`. A key that changes nothing on either side is worth a line in
+the output: the step tests nothing.

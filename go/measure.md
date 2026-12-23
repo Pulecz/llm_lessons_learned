@@ -153,7 +153,7 @@ func TestCountBothModes(t *testing.T) {
 
 ## A mutation check compiles the mutated package before it counts a failure: a mutation that leaves a variable unused fails go test too
 
-**Applies:** go · **Recorded cases:** 2
+**Applies:** go · **Recorded cases:** 3
 
 A mutation check edits one guard, runs the test that should catch it, and counts a non-zero exit as caught. In Go an
 edit that leaves a variable or an import unused does not compile, and `go test` exits non-zero for that as well, so
@@ -449,3 +449,22 @@ func BenchmarkSum(b *testing.B) {
 	}
 }
 ```
+
+## Time a server with its background jobs off: a job left waiting in the copied data starts with it and holds the database
+
+**Applies:** general · **Recorded cases:** 1
+
+A server that keeps its job queue in its database resumes that queue when it starts. A benchmark that starts the
+server on a copy of real or generated data starts those jobs too, and a job that holds the one write connection makes
+every page wait for it. The cold numbers are the worst hit: each cold run restarts the server, so each one meets the
+job again. Give the server a benchmark mode that starts no job and no schedule, time through it, and let a test fail when a
+page of the benchmark's list queues one.
+
+## A test's made-up path beside real temp files sorts by where TMPDIR is: give it a name that sorts first anywhere
+
+**Applies:** general · **Caught by:** a suite run with another `TMPDIR` · **Recorded cases:** 1
+
+A test that lists made-up paths (`/nowhere/a.mp4`) together with fixtures in `t.TempDir()` and asks for the first rows by
+path passes while the temp files are under `/tmp` and fails under `/home`, `/dev/shm` or a CI's `/builds`. Nothing in the test
+names the dependence. Start such a path with a character below every letter (`/0nowhere/a.mp4`), or read the rows by name
+and not by place. Run the suite once with another `TMPDIR`: it finds these, and socket paths that are too long, at once.

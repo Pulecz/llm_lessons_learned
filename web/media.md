@@ -250,3 +250,18 @@ ffmpeg -i film.mkv -map 0 -c copy -disposition:a 0 -disposition:a:2 default out.
 ffmpeg -i film.mkv -map 0:v -map 0:a:2 -map 0:a:0 -map 0:a:1 -map '0:s?' -c copy \
   -disposition:a 0 -disposition:a:0 default out.mkv
 ```
+
+## A film in a README is a video behind a still picture, never a GIF, WebP or SVG: only a video pauses and seeks without a script, and AV1 4:4:4 is a third of the GIF
+
+**Applies:** http, html · **Caught by:** playing, pausing and seeking the film in Firefox and Chromium from a server that answers `Range` · **Recorded cases:** 1
+
+A GIF, an animated WebP and an animated SVG are pictures to the browser: they loop, and whoever watches cannot stop them or go back. A
+script could, but no code host runs one in a README. A `<video controls preload="none" poster="still.png">` loads no byte of the
+film before the click, so its size does not weigh on the page.
+
+- In Markdown: an image as the only content of a link to the film. A host that knows it makes a player of it, every other one a
+  link.
+- A terminal's film: AV1 with `-pix_fmt yuv444p` and libaom's `tune-content=screen`. 4:2:0 keeps a quarter of the colour and smears text
+  on a coloured bar.
+- Key frames cost most: one every 20 s instead of every 5 s saved two fifths, and a seek still took 34 ms.
+- Encode from the recorder's own frames, not from its GIF, which has 256 colours.

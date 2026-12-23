@@ -141,3 +141,68 @@ func TestTokenKindOddInputs(t *testing.T) {
 	}
 }
 ```
+
+## A recursive parse of a user's text needs a depth limit: a stack overflow ends the process, recover does not catch it
+
+**Applies:** go · **Recorded cases:** 1
+
+A Go stack grows to 1 GB and then the runtime prints `fatal error: stack overflow` and exits. It is not a panic: a
+handler's `recover` never runs, and every other request dies with it. So a parser that calls itself on a part of its
+input carries a depth and stops at a small one. The limit is the second line; the first is that a part is always shorter
+than the whole. Look for the input whose only part is itself: brackets out of balance, a separator inside a quote never
+closed.
+
+```go
+package query
+
+import "strings"
+
+const maxNest = 20
+
+// Parts splits "(a | (b | c))" into its plain words; a search nested deeper
+// than maxNest reads as nothing.
+func Parts(q string) []string { return parts(strings.TrimSpace(q), 0) }
+
+func parts(q string, depth int) []string {
+	if depth > maxNest {
+		return nil
+	}
+	if len(q) < 2 || q[0] != '(' || q[len(q)-1] != ')' {
+		return []string{q}
+	}
+	var out []string
+	inner, open, start := q[1:len(q)-1], 0, 0
+	for i, r := range inner {
+		switch {
+		case r == '(':
+			open++
+		case r == ')':
+			open = max(0, open-1) // BAD was open--: "(a) | b)" then has no bar at depth 0
+		case r == '|' && open == 0:
+			out = append(out, parts(strings.TrimSpace(inner[start:i]), depth+1)...)
+			start = i + 1
+		}
+	}
+	return append(out, parts(strings.TrimSpace(inner[start:]), depth+1)...)
+}
+```
+
+```go
+// file: query_test.go
+package query
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestParts(t *testing.T) {
+	if got := Parts("(a) | b)"); !slices.Equal(got, []string{"a)", "b"}) {
+		t.Errorf("a stray bracket: %q", got)
+	}
+	if got := Parts(strings.Repeat("(", 200000) + "a" + strings.Repeat(")", 200000)); got != nil {
+		t.Errorf("200000 deep: %q", got)
+	}
+}
+```

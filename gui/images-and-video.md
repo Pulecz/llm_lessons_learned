@@ -154,6 +154,22 @@ the renderer for its own output of each (libmpv: `screenshot-to-file ... window`
 renderer from the painter. A painter that dithers (eframe's `dithering`, on by default) still
 leaves 1 level between two places on screen.
 
+## An embedded player's bar is one switch for several uses: list them all before the host turns it off
+
+**Applies:** general (libmpv's `osd-bar`; any engine whose on-screen display the host replaces) · **Recorded cases:** 1
+
+A host that draws its own seekbar turns the player's bar off, so a seek does not show two. In mpv that is `osd-bar=no`,
+and the same bar shows the volume, and every other option changed with a bar. The seek is fine, and a wheel turn now
+gives words and no bar. Nothing fails: the part that was asked for works, and the tests written with it look at the seek.
+
+Before the switch, list what draws through it (mpv: each binding whose command changes a number, `input-bindings` names
+them), and give each use its place in the host's display or a sentence saying why it has none. Raise the host's display
+from the input, not from the value's change: at 0 and at the top nothing changes, and the bar should come all the same. A
+value set by a program over the socket raises nothing. The check is one line per use: do it, look for a bar, count that
+there is exactly one.
+
+The fix needs libmpv and a window, so no compiled block here.
+
 ## Several embedded players starting together can hang in a driver probe that fails: leave out a driver that cannot work
 
 **Applies:** general (libmpv with several cores in one host; any library whose start probes drivers that set up and tear down process-wide state) · **Caught by:** 20 headless runs with a log per core, a miss's log against a hit's, then an arm with the suspect driver left out · **Recorded cases:** 1
@@ -245,3 +261,44 @@ path on the same content:
 - lit there: try the fast path once more; black again around the lit read is the fault, and only
   that verdict keeps the safe path;
 - the verdict line is for users: what happened and what the player does now, no task or ticket id.
+
+## A wide-colour picture turns the whole window wide: make the link before the window is on a screen, convert the host's own colours, leave the toolkit's marker colour alone
+
+**Applies:** egui, general · **Seen on:** eframe 0.38.1 (glow), winit's Wayland backend, sway 1.12 with wlroots 0.20.3 (Vulkan) · **Recorded cases:** 2
+
+A photo in Display P3 or Adobe RGB shows its own colours only when the compositor knows the window's colour space. A
+toolkit that has no colour management does not stop this: a Wayland client can open an event queue of its own on the
+toolkit's connection and speak `wp_color_manager_v1` for the toolkit's surface. Four rules come with it:
+
+- **Ask before the window is on a screen.** sway (1.12) tells a surface what its screen is when the surface enters the
+  output. A feedback object made later is told sRGB and never hears more.
+- **The surface has one colour space.** The host's own colours are converted with the picture, on the finished shapes.
+  A toolkit's marker colours are no colours: egui's `Color32::PLACEHOLDER` means "the text's fallback colour", and
+  converted it is no longer recognised.
+- **Tag only where it gains.** The compositor converts for the mode the screen is in, so the colours are right without
+  asking; but 8 bits spread over BT.2020 are coarser, and a plain sRGB screen pays up to 6 levels for nothing.
+- **P3's red lies a hair outside BT.2020.** A colour library that writes into a named space cuts it there; apply the
+  profile's curves and matrix yourself, with values past 0..1 in between.
+
+**HDR is the same window with PQ in place of gamma, and three rules more:**
+
+- **White is a colour too.** PQ's 1.0 is 10,000 nits, so the host's white must become the code of SDR white (203 nits in
+  sway: 148 of 255). A picture's tint is no colour: its white means "as it is".
+- **See-through colours need two points.** The card mixes PQ codes, not gamma ones, so a half-black plate with its alpha
+  kept is wrong. A colour and an alpha are two unknowns: solve them over black and over a middle grey.
+- **The compositor may not know the peak.** sway 1.12 says 10,000 nits for every HDR screen, so tone-mapping to what it
+  says squeezes nothing. Say so in the manual and leave the peak to the user.
+
+## A foreign renderer in the host's OpenGL context gets the state its header asks for, before every call
+
+**Applies:** egui, general (libmpv's render API, or any library that draws in the toolkit's own context) · **Seen on:** eframe 0.38.1 (glow), libmpv 0.42.0, mesa 26.3.3 radeonsi · **Caught by:** a test that compares every row of the screen with the clip's known pixels, over 20 cold starts · **Recorded cases:** 2
+
+OpenGL's state is one switchboard for the whole context. egui switches `GL_BLEND` on and leaves it on; libmpv's
+`render_gl.h` ("OpenGL state") asks for blending and the scissor test off. Read that paragraph of the library's header
+before the first draw, and set what it lists in one function called before the renderer is created and before every
+render. The toolkit sets its own state again before it paints (egui does); check that yours does.
+
+The fault hides well. With blending on, an opaque pass still covers what was there, so the picture looks right, until a
+float texture's fresh memory holds a NaN: 0 times NaN is NaN, the pixel is black, and each later frame mixes it in
+again. So it needs memory something else just used (a resize, a closed video, a photo), comes and goes with order and
+load, and goes away with other formats, other decoders or kept textures. All of that reads as "the driver".
