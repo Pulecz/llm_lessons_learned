@@ -147,7 +147,9 @@ the fields kept and the error beside them, needs an entry that swaps that status
 keeps `"error": true`, htmx swaps the page and also calls `console.error("Response Status Error
 Code 422 from /path, ...")` for every such answer. A gate that fails on console errors then
 fails a page that does exactly what it was designed to do. Leave the flag off the statuses the
-pages answer on purpose.
+pages answer on purpose, and name each of them: an entry that swaps every status also puts a
+proxy's 500 page into the box, and the console stays silent. Keep htmx's own `[45]..` entry last.
+It swaps nothing and shows the person nothing, so let the page say it from `htmx:responseError`.
 
 Chromium also logs a "Failed to load resource" line of its own for a 4xx answer. That line is a
 different message, and the gate allows it by status.
@@ -158,7 +160,7 @@ different message, and the gate allows it by status.
 ```
 
 ```html
-<meta name="htmx-config" content='{"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
 ```
 
 ## An element that loads itself inside a form inherits the form's hx-target: give it hx-target="this"

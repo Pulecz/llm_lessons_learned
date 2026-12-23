@@ -465,6 +465,32 @@ err := opt.WaitFor()
 err := opt.WaitFor(playwright.LocatorWaitForOptions{State: playwright.WaitForSelectorStateAttached})
 ```
 
+## A click on something that cannot be pressed waits the whole timeout: click by position, and never drop a click's error
+
+**Applies:** playwright, chromium · **Seen on:** playwright-go v0.6201.1, Chromium 151.0.7922.34; Firefox not run · **Caught by:** the slowest tests of the suite, listed by time · **Recorded cases:** 1
+
+Before a click Playwright waits until the element is visible, still and enabled, 30 s by default. A label whose
+control is disabled counts as not enabled, so a test that presses such a label to prove that nothing happens waits
+the 30 s, gets an error and never presses. With the error dropped the test is green, slow and proves nothing. To
+prove that a press does nothing, press the mouse at the middle of the element's box. Check the error of every
+click, and print the slowest tests when a suite passes its time budget.
+
+```go
+// BAD: the label's box is disabled: 30 s, then an error nobody reads
+page.Click(".chip.mine")
+```
+
+```go
+// a real press on the spot, whatever the element allows
+box, err := page.Locator(".chip.mine").BoundingBox()
+if err != nil {
+	t.Fatal(err)
+}
+if err := page.Mouse().Click(box.X+box.Width/2, box.Y+box.Height/2); err != nil {
+	t.Fatal(err)
+}
+```
+
 ## A poll that evaluates on a page that reloads itself reads "Execution context was destroyed" as not yet
 
 **Applies:** playwright, chromium · **Seen on:** playwright-go v0.6201.1 with Chromium; a probe here on playwright-go v0.6201.1 and Chromium 158.0.8127.88 · **Caught by:** the flaky test itself, run five times · **Recorded cases:** 1
@@ -653,10 +679,16 @@ constraint 'keyof HTMLElementTagNameMap'"). The formatter changed what the code 
 Don't write that form. Test that the target is an `Element`, then call `closest<T>()` plainly. And run
 `deno check` after every format, or format only files the repo keeps formatted.
 
+**Check here (2026-12-24, deno 2.9.10):** changed files named `a /b.ts` and `-q.ts`. Through a plain `xargs` the
+first became two arguments, `a` and `/b.ts`, the second an option, and nothing was formatted; the lines below formatted
+and checked both, and nothing else. A `--` does not help: deno drops the names after it, and `deno fmt -- plain.ts`
+in a folder with a `deno.json` formatted every file there.
+
 ```bash
-git diff --name-only --diff-filter=AM HEAD -- '*.ts' | xargs -r deno fmt
+# NUL between the names, ./ before each: a space splits nothing and "-q.ts" is no option.
+git diff -z --name-only --diff-filter=AM HEAD -- '*.ts' | sed -z 's|^|./|' | xargs -0 -r deno fmt
 git diff --stat HEAD
-git diff --name-only --diff-filter=AM HEAD -- '*.ts' | xargs -r deno check
+git diff -z --name-only --diff-filter=AM HEAD -- '*.ts' | sed -z 's|^|./|' | xargs -0 -r deno check
 ```
 
 ```ts
@@ -741,7 +773,8 @@ make check | head -5
 
 ```bash
 #!/bin/bash
-# tidy-all.sh <site dir>: tidy every generated page and read all of it; any warning or error fails.
+# tidy-all.sh <site dir>: tidy every generated page and read all of it; any warning or error fails,
+# and so does a site with no page in it or a folder find cannot read.
 # A browser and an HTML5 parser take invalid markup without a word, so they prove nothing here.
 set -u
 pages=0; bad=0
@@ -753,8 +786,9 @@ while IFS= read -r -d '' f; do
     printf '%s\n%s\n' "$f:" "$out"
   fi
 done < <(find "$1" -name '*.html' -print0)
+wait "$!" || { echo "tidy: find did not read all of $1" >&2; exit 1; }
 echo "tidy: $bad of $pages pages with warnings"
-[ "$bad" = 0 ]
+[ "$pages" -gt 0 ] && [ "$bad" = 0 ]
 ```
 
 ```html

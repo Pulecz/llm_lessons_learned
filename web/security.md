@@ -12,6 +12,10 @@ host, `null` included; let a request with neither through (curl, hooks, players)
 alone: browsers send it to https and localhost only, so the phone on the LAN over plain http sends only `Origin`.
 Never set `Referrer-Policy: no-referrer` on such pages: the browser then sends `Origin: null` on their own POSTs.
 
+Both headers only say whether the two names match, and a stranger can point a name of theirs at 127.0.0.1 or at the
+server's LAN address (DNS rebinding): `Origin` and `Host` are then the same foreign name. So before either check, on
+every method, answer 421 to a `Host` that is not one of the server's own names, those of the LAN included.
+
 ```go
 // BAD: login off answers every client on this machine, whatever page sent it
 if !authActive() && privateClient(r.RemoteAddr) {
@@ -21,17 +25,27 @@ if !authActive() && privateClient(r.RemoteAddr) {
 ```
 
 ```go
-// Package guard refuses a request that may change something when another site sent it.
+// Package guard refuses a request sent to a name that is not the server's own, and one that may
+// change something when another site sent it.
 package guard
 
 import (
 	"net/http"
 	"net/url"
+	"slices"
 )
 
-// CrossSite wraps every route, login on or off.
-func CrossSite(next http.Handler) http.Handler {
+// CrossSite wraps every route, login on or off. hosts are the server's own names as a browser sends
+// them, with the port unless it is the scheme's own: "127.0.0.1:8080", "localhost:8080", on the LAN
+// "box.lan:8080" and "192.168.1.20:8080". A proxy in front passes the browser's Host on.
+func CrossSite(hosts []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// First, reads too: under a stranger's name pointed here both checks below compare
+		// that name with itself.
+		if !slices.Contains(hosts, r.Host) {
+			http.Error(w, "misdirected: not a name of this server", http.StatusMisdirectedRequest)
+			return
+		}
 		if reason := refusal(r); reason != "" {
 			http.Error(w, "refused: a page of another site sent this ("+reason+")", http.StatusForbidden)
 			return
@@ -63,14 +77,49 @@ func refusal(r *http.Request) string {
 }
 ```
 
+```go
+package guard
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestCrossSite(t *testing.T) {
+	h := CrossSite([]string{"127.0.0.1:8080", "box.lan:8080"}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	for _, c := range []struct {
+		method, host, site, origin string
+		want                       int
+	}{
+		{"POST", "evil.example:8080", "", "http://evil.example:8080", 421}, // the name points at 127.0.0.1
+		{"POST", "evil.example:8080", "same-origin", "http://evil.example:8080", 421},
+		{"GET", "evil.example:8080", "", "", 421}, // its page would read the answer
+		{"POST", "box.lan:8080", "", "http://box.lan:8080", 200},
+		{"POST", "box.lan:8080", "", "http://evil.example", 403},
+		{"POST", "127.0.0.1:8080", "cross-site", "http://evil.example", 403},
+	} {
+		r := httptest.NewRequest(c.method, "/", nil)
+		r.Host = c.host
+		r.Header.Set("Sec-Fetch-Site", c.site)
+		r.Header.Set("Origin", c.origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%+v: got %d", c, w.Code)
+		}
+	}
+}
+```
+
 ## A server on 127.0.0.1 answers only its own Host names: under DNS rebinding another site's page is same-origin, and both cross-site checks pass it
 
 **Applies:** http · **Seen on:** not run (read from code); the guard below vetted and tested with Go 1.27 · **Caught by:** handler tests that send a foreign `Host`, and a missing one, on GET and on POST · **Recorded cases:** 2
 
 DNS rebinding: a page at `http://evil.example:<port>` whose name the attacker re-points at 127.0.0.1
-sends its requests to the local server as its own origin. They carry `Sec-Fetch-Site: same-origin`, and `Origin`
-equals `Host` (both `evil.example:<port>`), so the check of the lesson above lets writes through, and the page reads
-every answer, GETs included. Before any handler, on every method and on the not-found fallback, answer 421 to a
+sends its requests to the local server as its own origin. They carry no `Sec-Fetch-Site` over plain http, and `Origin`
+equals `Host` (both `evil.example:<port>`), so a check of those two headers alone lets writes through, and the page
+reads every answer, GETs included. Before any handler, on every method and on the not-found fallback, answer 421 to a
 `Host` that is not exactly `127.0.0.1:<port>` or `localhost:<port>`, a missing one included. Compare a present
 `Origin` with those same two origins, never with the request's own `Host`, which the attacker names: the lesson
 above's `u.Host != r.Host` is safe only behind this check. Browsers' local-network protections are not counted on.
@@ -114,7 +163,8 @@ about twice the page's file count. nginx's `limit_req` runs before `auth_basic`,
 burst too. A burst sized from the page's file count refuses part of the first load with 503, and a page
 whose form needs its scripts never shows it. Count a first load behind the gate, request by request,
 and size the burst (and `limit_conn`, which counts each HTTP/2 stream) from that count, with room for a
-second visitor behind the same address.
+second visitor behind the same address. Put `auth_basic` on the server, never in one `location`: there it guards
+that location alone, and every other one answers without a login.
 
 A page with more pictures than any sane burst (a gallery, a long list without `loading="lazy"`) needs the other
 kind of limit: `delay=N` in place of `nodelay` serves the first N at once and makes the rest wait, so nothing
@@ -122,6 +172,10 @@ is refused below the burst. Size that burst for two HTTP/2 connections, not one:
 requests open on a connection, nginx closes a connection after `keepalive_requests` (1000), and the browser opens the
 next while the first drains. 2 x 128 + N is the most one browser has waiting. Below that the page does not lose a
 few pictures but all the rest: a refusal comes back at once, so the browser sends the next request at once.
+
+**Check here (2026-12-23, nginx 1.30.9):** with `auth_basic` inside `location /` only, a file under `/gallery/`
+answered 200 without a login. With the block below, `/` and that file answer 401 without one and 200 with it, and of
+100 bare requests at once some still get 503: the 401s spend the burst as before.
 
 ```nginx
 # BAD: sized for the page's own files; the first load's 401s spend the same burst
@@ -133,14 +187,16 @@ limit_req_zone $binary_remote_addr zone=general:10m rate=10r/s;
 limit_req_zone $binary_remote_addr zone=gallery:10m rate=50r/s;
 limit_conn_zone $binary_remote_addr zone=addr:10m;
 server {
+    # The gate stands on the server: every location inherits it, the next one added too. One meant to
+    # be open says so itself: auth_basic off.
+    auth_basic "gate";
+    auth_basic_user_file htpasswd;
     # limit_req runs before auth_basic: a first load's 401s count toward the burst. The page sits
     # below /, so each of its root-level assets goes out bare (401), then with the credentials.
     # Burst sized from a counted first load behind the gate (33), with room for a second guest.
     location / {
         limit_req zone=general burst=60 nodelay;
         limit_conn addr 60;   # each HTTP/2 stream counts as a connection
-        auth_basic "gate";
-        auth_basic_user_file htpasswd;
     }
     # A gallery: 50 at once, the rest at the zone's rate, refused only past what one browser can have
     # waiting: 2 connections x 128 streams + 50 = 306.

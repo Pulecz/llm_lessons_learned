@@ -488,8 +488,10 @@ func Size(w, h, perHD int) int {
 	return max(2, min(perHD, perHD*1920*1080/max(1, w*h)))
 }
 
-// Split cuts items into runs of at most size, in order.
+// Split cuts items into runs of at most size, in order; a size under 1 is 1,
+// since a step of 0 would add empty runs until the memory is gone.
 func Split[T any](items []T, size int) [][]T {
+	size = max(1, size)
 	var runs [][]T
 	for i := 0; i < len(items); i += size {
 		runs = append(runs, items[i:min(i+size, len(items))])
@@ -516,8 +518,10 @@ func TestSize(t *testing.T) {
 }
 
 func TestSplit(t *testing.T) {
-	if got := fmt.Sprint(Split([]int{1, 2, 3, 4, 5}, 2)); got != "[[1 2] [3 4] [5]]" {
-		t.Errorf("Split = %s", got)
+	for size, want := range map[int]string{2: "[[1 2] [3 4] [5]]", 0: "[[1] [2] [3] [4] [5]]", -1: "[[1] [2] [3] [4] [5]]"} {
+		if got := fmt.Sprint(Split([]int{1, 2, 3, 4, 5}, size)); got != want {
+			t.Errorf("Split by %d = %s, want %s", size, got, want)
+		}
 	}
 }
 ```
@@ -911,14 +915,15 @@ func CopyGone(log string) (bool, error) {
 
 ## A tool's nothing-to-do answer is a success too: accept every success line it prints
 
-**Applies:** general · **Seen on:** exiftool 13.65 · **Caught by:** none (a smoke run on made-up files) · **Recorded cases:** 1
+**Applies:** general · **Seen on:** exiftool 13.65, 13.68 · **Caught by:** none (a smoke run on made-up files) · **Recorded cases:** 1
 
 A tool that changes files often reports more than one kind of success: it changed the file, or the
 file already held what was asked and it left it alone. A caller that matches only the first wording
 turns every no-op into a failure, then takes its failure path (a fallback, an error line, a retry)
 for files that were fine. List the outcomes the tool documents for one call, decide which of them
 mean done, and test the no-op with real output: an input with nothing to change, and the same
-write a second time.
+write a second time. Ask the exit status first, then compare a whole line: an error line holds the
+file's name, and a name can hold the success words, or a line break and a success line of its own.
 
 ```go
 // BAD: one success wording; exiftool's "1 image files unchanged" becomes a failure
@@ -939,13 +944,16 @@ import (
 )
 
 // Done reads what exiftool printed for one file: written, or already as asked.
-func Done(said []string) error {
+// status is its exit status; a -stay_open process prints it after each command
+// that has -echo3 'status ${status}' before its -execute.
+func Done(said []string, status int) error {
 	for _, l := range said {
-		if strings.Contains(l, "1 image files updated") || strings.Contains(l, "1 image files unchanged") {
+		l = strings.TrimSpace(l)
+		if status == 0 && (l == "1 image files updated" || l == "1 image files unchanged") {
 			return nil
 		}
 	}
-	return fmt.Errorf("exiftool: %s", strings.Join(said, "; "))
+	return fmt.Errorf("exiftool, status %d: %s", status, strings.Join(said, "; "))
 }
 ```
 
@@ -961,13 +969,21 @@ func TestDone(t *testing.T) {
 		{"    0 image files updated", "    1 image files unchanged"}, // nothing to change
 	}
 	for _, said := range ok {
-		if err := Done(said); err != nil {
+		if err := Done(said, 0); err != nil {
 			t.Errorf("Done(%q) = %v, want done", said, err)
 		}
 	}
-	bad := []string{"Error: File not found - a.png", "    0 image files updated", "    1 files weren't updated due to errors"}
-	if Done(bad) == nil {
-		t.Errorf("Done(%q) = nil, want the error", bad)
+	bad := [][]string{ // each file is named in its error line
+		{"Error: File not found - 1 image files updated.png", "    0 image files updated", "    1 files weren't updated due to errors"},
+		{"Error: File not found - x", "1 image files updated", ".png", "    0 image files updated"}, // line breaks in the name
+	}
+	for _, said := range bad {
+		if Done(said, 1) == nil {
+			t.Errorf("Done(%q) = nil, want the error", said)
+		}
+	}
+	if eleven := []string{"   11 image files updated"}; Done(eleven, 0) == nil {
+		t.Errorf("Done(%q) = nil for one file", eleven)
 	}
 }
 ```

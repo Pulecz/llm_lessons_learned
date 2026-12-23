@@ -8,7 +8,8 @@ A check that asks "does it exist" has more than two answers: present, absent, de
 something else went wrong. `2>/dev/null` and a bare `[ -e ]` fold the last two into "absent",
 and the code acting on the answer then creates, rewrites or deletes. Make the probe print one
 word per outcome, retry "denied" with the privilege it needs, and turn anything unexpected
-into an error that names the path.
+into an error that names the path. Match the reason at the end of the tool's message, never
+anywhere in it: the message holds the path too, and a folder can be named `No such file`.
 
 ```go
 // BAD: a directory the user cannot enter makes every file in it "absent"
@@ -33,7 +34,8 @@ const (
 )
 
 // Script prints one line: present, absent, denied or "error <reason>". Nothing goes to
-// /dev/null; LC_ALL=C keeps stat's messages in the words the case matches.
+// /dev/null; LC_ALL=C keeps stat's messages in the words the case matches, and it matches
+// them at the end, after the path.
 func Script(path string) string {
 	quoted := "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 	return `export LC_ALL=C; P=` + quoted + `
@@ -44,8 +46,8 @@ if OUT=$(stat -c %F -- "$P" 2>&1); then
   esac
 else
   case $OUT in
-    *"No such file"*) echo absent ;;
-    *"Permission denied"*) echo denied ;;
+    *": No such file or directory") echo absent ;;
+    *": Permission denied") echo denied ;;
     *) echo "error $OUT" ;;
   esac
 fi`
@@ -91,7 +93,7 @@ func TestProbe(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	locked := filepath.Join(dir, "locked")
+	locked := filepath.Join(dir, "No such file") // the path is in stat's message too
 	if err := os.Mkdir(locked, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -175,21 +177,33 @@ func TestStateScriptUnderSh(t *testing.T) {
 }
 ```
 
-## `mkdir -p` through sudo leaves every new parent root-owned: chown the new subtree
+## `mkdir -p` through sudo leaves every new parent root-owned: make the directories as the file's user, a root chown follows the user's links
 
 **Applies:** general · **Recorded cases:** 1
 
 A file written with privilege into a user's directory tree gets its owner set; the
 directories `mkdir -p` created on the way do not, and stay root's. The user then cannot
-write next to their own file. Find the topmost directory that does not exist yet before
-creating it, and after `mkdir -p` chown that subtree, which holds only what you created.
+write next to their own file. Make the directories as the user, so they never are root's.
+The chown of the new subtree, as root, is right only where root alone can write to the
+parents: the user can make `~/.config` a link, and root then creates a directory
+where the link points and gives it away. Where the user may not create one, `mkdir` fails;
+report that, do not go back to root. Write the file as the user too (`sudo -u "$OWNER" tee
+"$P"`), since root follows a link at `$P` as well.
 
 ```sh
-# P: the file, OWNER: its owner; run with privilege
-D=$(dirname "$P"); TOP=
-while [ ! -e "$D" ]; do TOP=$D; D=$(dirname "$D"); done
-mkdir -p "$(dirname "$P")"
-[ -z "$TOP" ] || chown -R "$OWNER" "$TOP"
+# BAD: with ~/.config a link, root makes and gives away a directory outside the home
+# mkdir -p "$(dirname "$P")"; chown -R "$OWNER" "$TOP"
+
+# GOOD: P: the file, OWNER: the user it belongs to; run with privilege
+sudo -u "$OWNER" mkdir -p -- "$(dirname -- "$P")"
+```
+
+```sh
+# the case, as root in a container; SCRIPT: a file with the lines above
+H=$(mktemp -d); OUT=$(mktemp -d); chown "$OWNER" "$H"; chmod 755 "$OUT"
+sudo -u "$OWNER" ln -s "$OUT" "$H/.config"
+P=$H/.config/sway/config OWNER=$OWNER sh "$SCRIPT" && echo "FAIL: it followed the link"
+[ -z "$(ls -A "$OUT")" ] || echo "FAIL: a directory outside the home"
 ```
 
 ## `reset-failed` before restarting a unit: past its start limit a restart is refused

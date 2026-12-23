@@ -236,10 +236,13 @@ from pathlib import Path
 
 
 def run_units(units, work, out: Path, key: str) -> dict:
-    """Each finished unit is kept in out/<unit>.json; a rerun with the same key skips it."""
+    """Each finished unit is kept in out/<unit>.json; a rerun with the same key skips it.
+    A unit with a slash in its name is refused: it would be written elsewhere."""
     out.mkdir(parents=True, exist_ok=True)
     done = {}
     for unit in units:
+        if "/" in str(unit):
+            raise ValueError(f"a unit's name is a file name here: {unit!r}")
         path = out / f"{unit}.json"
         if path.is_file():
             part = json.loads(path.read_text())
@@ -261,6 +264,12 @@ assert run_units(range(3), lambda u: calls.append(u) or u * u, out, key) == {0: 
 (out / "2.json").unlink()  # a stop before unit 2 was kept
 assert run_units(range(3), lambda u: calls.append(u) or u * u, out, key) == {0: 0, 1: 1, 2: 4}
 assert calls == [0, 1, 2, 2]
+try:
+    run_units(["../escaped"], len, out, key)
+except ValueError:
+    pass
+else:
+    raise AssertionError("a unit was kept outside the folder")
 ```
 
 ## Give a child process `stdin=subprocess.DEVNULL` unless it reads input
@@ -789,8 +798,10 @@ paths that pass one day and fail when a longer socket name or a deeper run dir
 is added. Python's own `bind` raises `OSError: AF_UNIX path too long`; a server
 started as a child prints its own error to its log and exits, which the driver
 sees only as "no socket". Measure the longest socket path the server will make
-before starting it, and put the runtime dir in a short directory (one per
-driver pid) when it does not fit; keep the logs and configs in the run dir.
+before starting it, and put the runtime dir in a short directory of its own
+when it does not fit; keep the logs and configs in the run dir. Let
+`tempfile.mkdtemp` make that directory: under `/tmp` another user can guess a
+name with a pid in it, and `mkdir(exist_ok=True)` takes the one they made first.
 
 ```python
 # BAD
@@ -808,13 +819,11 @@ SUN_PATH_MAX = 107  # sizeof(sun_path) is 108 on Linux, one byte for the NUL
 
 
 def socket_dir(deep, short_root, longest_name):
-    """Where a server's sockets go: under `deep` when its longest socket fits, else one short
-    directory per driver pid under `short_root`."""
+    """Where a server's sockets go: under `deep` when its longest socket fits, else a new
+    directory under `short_root`, 0700, which the caller removes at the end."""
     if len(os.fsencode(deep / longest_name)) <= SUN_PATH_MAX:
         return deep
-    d = short_root / f"run-{os.getpid()}"
-    d.mkdir(mode=0o700, exist_ok=True)
-    return d
+    return Path(tempfile.mkdtemp(prefix="run-", dir=short_root))
 
 
 root = Path(tempfile.mkdtemp())
@@ -826,8 +835,10 @@ try:
     raise SystemExit("a path this long was expected to fail")
 except OSError:
     pass
+planted = root / f"run-{os.getpid()}"  # another user made the name they guessed
+planted.mkdir()
 d = socket_dir(deep, root, "pipewire-0-manager")
-assert d != deep
+assert d not in (deep, planted) and d.stat().st_mode & 0o777 == 0o700
 s.bind(str(d / "pipewire-0-manager"))
 s.close()
 ```
@@ -998,6 +1009,10 @@ tool still refuses, with its own message. Build the command so the switch
 removes the tool's option as well, and test the built argument list for what
 must be missing, not only for what the switch adds.
 
+The link comes from outside, and yt-dlp reads its options in any place: a link that starts
+with `-` is an option, and `--exec` runs a command. Options first, then `--`, then the link,
+and only an http or https one.
+
 ```python
 # BAD: -f skips the wrapper's list; yt-dlp's own archive still refuses
 if not force and link in downloaded:
@@ -1007,14 +1022,23 @@ cmd = ["yt-dlp", link, "--download-archive", "archive.txt"]
 
 ```python
 def ytdlp_cmd(link: str, force: bool) -> list[str]:
-    cmd = ["yt-dlp", link, "--no-mtime"]
+    if not link.startswith(("http://", "https://")):
+        raise ValueError(f"not an http or https link: {link!r}")
+    cmd = ["yt-dlp", "--no-mtime"]
     if not force:
         cmd += ["--download-archive", "archive.txt"]
-    return cmd
+    return [*cmd, "--", link]  # after "--" nothing is read as an option
 
 
 assert "--download-archive" in ytdlp_cmd("https://example.com/v", force=False)
 assert "--download-archive" not in ytdlp_cmd("https://example.com/v", force=True)  # the assert that was missing
+assert ytdlp_cmd("https://example.com/v", force=False)[-2:] == ["--", "https://example.com/v"]
+for link in ("--exec=touch owned", "file:///etc/passwd"):
+    try:
+        ytdlp_cmd(link, force=False)
+    except ValueError:
+        continue
+    raise AssertionError(f"built a command from {link!r}")
 ```
 
 ## A child's `ru_maxrss` starts at its parent's size: take a child's peak memory from GNU time, not from `os.wait4`
@@ -1446,11 +1470,13 @@ gone, and a Python service started from the tree dies with `ModuleNotFoundError`
 creates the socket 0644 whatever the umask, and has no option for the unit's `SocketMode=`.
 A test or driver that stands in for the unit names every variable the child needs with
 `--setenv`, waits for the socket's path, and sets the unit's mode with `chmod` before any
-client connects.
+client connects. Write `--setenv=NAME` without the value: the tool takes it from its own
+environment. With `NAME=value` it stands on the command line, which other accounts can read.
 
 ```python
 import os
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -1460,7 +1486,7 @@ def start_activated(
 ) -> subprocess.Popen[bytes]:
     """argv behind a socket as its .socket unit starts it: the environment named in `keep`,
     the unit's SocketMode set here, because the tool makes the socket 0644."""
-    setenv = [f"--setenv={name}={os.environ[name]}" for name in keep if name in os.environ]
+    setenv = [f"--setenv={name}" for name in keep if name in os.environ]  # never the value
     proc = subprocess.Popen(
         ["systemd-socket-activate", "--now", "-l", str(sock), *setenv, *argv],
         stdin=subprocess.DEVNULL,
@@ -1472,6 +1498,15 @@ def start_activated(
         time.sleep(0.05)
     sock.chmod(mode)
     return proc
+
+
+with tempfile.TemporaryDirectory() as d:
+    os.environ["DEMO_TOKEN"] = "s3cret"
+    sock, seen = Path(d, "s.sock"), Path(d, "seen")
+    proc = start_activated(sock, ["/bin/sh", "-c", 'printf %s "$DEMO_TOKEN" > "$0"', str(seen)], keep=("DEMO_TOKEN",))
+    assert proc.wait(timeout=30) == 0 and seen.read_text() == "s3cret"
+    assert not any("s3cret" in part for part in proc.args)
+    assert sock.stat().st_mode & 0o777 == 0o600
 ```
 
 ## A program inside `python -c '...'` loses its single quotes: a program that holds one goes in a file
@@ -1827,7 +1862,8 @@ refuses with an error a folder that is not empty and has no marker. Without that
 person's files (the same rule as
 [Remove only the directory your program owns](#remove-only-the-directory-your-program-owns-never-rmtree-a-directory-the-caller-passed)).
 An output from before the marker is refused too: a person looks at it and adds the marker, never the build. A clean
-build in a fresh directory never shows the leftovers, so test on an output that already holds one.
+build in a fresh directory never shows the leftovers, so test on an output that already holds one. The names come from
+the source as well: `../x` or `/x` is written outside the folder, so refuse a name that is not one plain part.
 
 ```python
 import pathlib
@@ -1837,7 +1873,10 @@ MARKER = ".made-by-publish"  # your build's own name: another tool's marker does
 
 
 def publish(out, files):
-    """Make `out`, a folder only this build writes to, hold exactly `files` (name -> bytes)."""
+    """Make `out`, a folder only this build writes to, hold exactly `files` (plain name -> bytes)."""
+    for name in files:  # all of them before the first write
+        if name in ("", ".", "..", MARKER) or "/" in name or "\\" in name:
+            raise ValueError(f"not a plain file name: {name!r}")
     out.mkdir(parents=True, exist_ok=True)
     if not (out / MARKER).exists():
         if any(out.iterdir()):
@@ -1866,5 +1905,179 @@ with tempfile.TemporaryDirectory() as d:
     else:
         raise AssertionError("published into a folder it did not make")
     assert [p.name for p in photos.iterdir()] == ["mine.jpg"]
+
+    for name in ("../escaped", str(pathlib.Path(d, "escaped")), ".."):
+        try:
+            publish(out, {"b.png": b"4", name: b"5"})
+        except ValueError:
+            continue
+        raise AssertionError(f"took {name!r}, wrote {sorted(p.name for p in pathlib.Path(d).iterdir())}")
+    assert sorted(p.name for p in out.iterdir()) == [MARKER, "a.png"]  # nothing written, nothing removed
+print("ok")
+```
+
+## To stop a blocking httpx request from another thread, shut its socket down: the `trace` extension hands it over
+
+**Applies:** python · **Caught by:** a real local server that never answers, and a stop asked while the request runs · **Recorded cases:** 1
+
+A "stop" that your code looks at between two requests does nothing for the one that is running. With an LLM behind
+the request that is a minute or more of work nobody wants, on a graphics card somebody else asked for. `timeout=` does
+not help: it is the same for every request and ends none early. `client.close()` from another thread does not end a
+read that is under way either, and on Linux neither does closing the file descriptor for certain.
+`socket.shutdown(SHUT_RDWR)` does: it ends the connection itself, so the blocked read returns at once, and httpx
+raises `RemoteProtocolError` or `ReadError`.
+
+httpx gives no handle on a request in flight, but a function in `extensions={"trace": ...}` is called at each step,
+and the step `connection.connect_tcp.complete` (`connect_unix_socket` for a unix socket) carries the new connection.
+A reused connection has no such step: keep none alive on that client. Remember that it was you who cut the line, or
+your own stop is logged as a network failure. The other end must act on the hang-up as well: a proxy or a gate in
+between has to watch its caller and cancel its own request.
+
+Over TLS the socket is replaced at `connection.start_tls.complete`; take the later one. Not run here.
+
+```python
+import http.server
+import socket
+import threading
+import time
+
+import httpx
+
+
+class Line:
+    """The connection of one request, which another thread may cut."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._socket = None
+        self.was_cut = False
+
+    def trace(self, event, info):
+        if event.startswith("connection.connect_") and event.endswith(".complete"):
+            with self._lock:
+                self._socket = info["return_value"].get_extra_info("socket")
+                if self.was_cut:  # stopped before it was connected
+                    self._shut()
+
+    def cut(self):
+        with self._lock:
+            self.was_cut = True
+            self._shut()
+
+    def _shut(self):
+        if self._socket is not None:
+            try:
+                self._socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # the answer came first
+
+
+asked, release = threading.Event(), threading.Event()
+
+
+class NeverAnswers(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        asked.set()
+        release.wait(30)
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), NeverAnswers)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+line = Line()
+
+
+def stop_when_it_runs():
+    asked.wait(30)
+    line.cut()
+
+
+threading.Thread(target=stop_when_it_runs, daemon=True).start()
+began = time.monotonic()
+with httpx.Client(timeout=20, limits=httpx.Limits(max_keepalive_connections=0)) as client:
+    try:
+        client.get(f"http://127.0.0.1:{server.server_port}/", extensions={"trace": line.trace})
+    except httpx.TransportError:
+        assert line.was_cut
+    else:
+        raise AssertionError("the request was answered")
+assert time.monotonic() - began < 10
+release.set()
+server.shutdown()
+print("ok")
+```
+
+## A Limnoria command that waits freezes the whole bot, `threaded = True` or not: the plugin's lock covers its messages too
+
+**Applies:** python · **Caught by:** a test that feeds the bot a line while a command of the plugin still runs · **Recorded cases:** 1
+
+Limnoria builds every plugin class with a metaclass that wraps the methods named in `__synchronized__` in one lock per
+plugin object: `callCommand`, `invalidCommand` and `__call__`. The last one is how the main loop hands the plugin
+each message. `threaded = True` moves a command to its own thread, but the thread holds that lock until the command
+returns. The next message of any kind, a server's `PONG` included, makes the main loop wait for it: no plugin gets a
+line, nobody is answered, and a "stop" command of the same plugin waits for the very thing it should stop.
+
+A command that returns in milliseconds never shows it. One that waits for the network, a model or a child process
+does. Two ways out:
+- hand the wait to a thread of your own and return at once; you then log and report its errors yourself;
+- when all state your threads share has its own locks, put an object that locks nothing in the lock's place before
+  Limnoria's `__init__`, which makes the lock only when none is there. A subclass cannot take a name off
+  `__synchronized__`, and an overridden `callCommand` is wrapped again.
+
+Handlers such as `doPrivmsg` still run on the main thread only. State they share with a command needs a lock of yours
+once this one is gone.
+
+```python
+import threading
+
+from supybot.utils.python import MetaSynchronized, Synchronized
+
+
+class NoLock:
+    def acquire(self):
+        pass
+
+    def release(self):
+        pass
+
+
+class Stock(Synchronized):
+    __synchronized__ = ("callCommand", "__call__")
+
+    def __init__(self):
+        self.runs, self.finish = threading.Event(), threading.Event()
+
+    def callCommand(self):  # a command that waits, on its own thread
+        self.runs.set()
+        self.finish.wait(30)
+
+    def __call__(self):  # a message, on the main loop
+        self.heard.set()
+
+
+class Free(Stock):
+    def __init__(self):
+        setattr(self, MetaSynchronized.LOCK, NoLock())
+        super().__init__()
+
+
+def hears_while_a_command_runs(plugin):
+    plugin.heard = threading.Event()
+    command = threading.Thread(target=plugin.callCommand)
+    command.start()
+    plugin.runs.wait(30)
+    loop = threading.Thread(target=plugin)
+    loop.start()
+    heard = plugin.heard.wait(0.5)
+    plugin.finish.set()
+    command.join()
+    loop.join()
+    return heard
+
+
+assert not hears_while_a_command_runs(Stock())
+assert hears_while_a_command_runs(Free())
 print("ok")
 ```

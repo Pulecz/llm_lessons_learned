@@ -19,13 +19,15 @@ jq -r '.updates.auto // "unset"' config.json
 #!/bin/bash
 # Print a JSON boolean as true, false, null or unset, never mixing false with a missing key.
 # Usage: json-bool.sh <file> <key path, dot-separated, such as updates.auto>
+# Example: json-bool.sh --help updates.auto prints false for a file named --help with {"updates":{"auto":false}}
 set -euo pipefail
 file=$1 path=$2
-# the path goes in as data (--arg), never into the program text
+# the path goes in as data (--arg), never into the program text; the file goes in on stdin, because jq
+# takes a file name that starts with - as an option
 jq -r --arg path "$path" '
   ($path | split(".")) as $keys
   | getpath($keys[:-1]) as $parent
   | if ($parent | type) == "object" and ($parent | has($keys[-1]))
     then $parent[$keys[-1]] | tostring
-    else "unset" end' "$file"
+    else "unset" end' < "$file"
 ```

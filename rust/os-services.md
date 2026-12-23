@@ -12,7 +12,11 @@ the cause. Before blaming file size or content, check who can read the path:
 walk `/proc/self/mounts`, longest mount-prefix match, and if the fstype is
 `fuse*` without `allow_other` in the options, say so in the error. Fix is at
 the mount: `user_allow_other` in `/etc/fuse.conf` plus remount with
-`-o allow_other`.
+`-o allow_root`, which lets root in and nobody else (the mount table shows it
+as `allow_other` too). `-o allow_other` lets in every account of the machine,
+and no file mode holds them: on an sshfs mount another account read a file of
+mode 0600. Where others must read, add `default_permissions`, and the kernel
+checks the modes.
 
 ```rust
 use std::path::Path;
@@ -41,10 +45,21 @@ pub fn fuse_without_allow_other(file: &Path, mounts: &str) -> Option<String> {
             format!(
                 "{} is on a {fstype} mount without allow_other: root-side \
                  services cannot read it. Fix: user_allow_other in \
-                 /etc/fuse.conf, remount with -o allow_other",
+                 /etc/fuse.conf, remount with -o allow_root (allow_other \
+                 opens it to every account: only with default_permissions)",
                 file.display()
             )
         })
+}
+
+#[test]
+fn the_hint_lets_in_root_and_nobody_else() {
+    let mounts = "/dev/sda1 / ext4 rw 0 0\nnas:/v /mnt/nas fuse.sshfs rw,user_id=1000 0 0\n";
+    let file = Path::new("/mnt/nas/a.iso");
+    let hint = fuse_without_allow_other(file, mounts).unwrap();
+    assert!(hint.contains("remount with -o allow_root"), "{hint}");
+    let fixed = mounts.replace("rw,user", "rw,allow_other,user"); // what `allow_root` shows as
+    assert_eq!(fuse_without_allow_other(file, &fixed), None);
 }
 ```
 
@@ -844,7 +859,10 @@ pub fn fd_is_regular_file(proc_root: &Path, pid: u32, fd: u32) -> Option<bool> {
 
 #[test]
 fn a_directory_fd_is_not_a_file() {
-    let dir = std::env::temp_dir().join(format!("fdcheck-{}", std::process::id()));
+    use std::hash::{BuildHasher, RandomState};
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("fdcheck-{:x}", RandomState::new().hash_one(0)));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let fds = dir.join("1").join("fd");
     fs::create_dir_all(&fds).unwrap();
     std::os::unix::fs::symlink("/", fds.join("6")).unwrap();
@@ -886,8 +904,10 @@ pub fn rw_chars(pid: u32) -> Option<(u64, u64)> {
 
 #[test]
 fn std_io_copy_moves_rchar_and_wchar() {
-    let dir = std::env::temp_dir().join(format!("rwchars-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    use std::hash::{BuildHasher, RandomState};
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("rwchars-{:x}", RandomState::new().hash_one(0)));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     fs::write(dir.join("a"), vec![1u8; 1 << 20]).unwrap();
     let mut a = fs::File::open(dir.join("a")).unwrap();
     let mut b = fs::File::create(dir.join("b")).unwrap();
@@ -1045,8 +1065,10 @@ pub fn spawn_holding(cmd: &mut Command, fifo: &File) -> io::Result<Child> {
 
 #[test]
 fn only_the_child_spawned_holding_it_has_the_fifo() {
-    let dir = std::env::temp_dir().join(format!("fifo-lesson-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    use std::hash::{BuildHasher, RandomState};
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("fifo-{:x}", RandomState::new().hash_one(0)));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let path = dir.join("jobserver");
     let c_path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
     // SAFETY: a NUL-terminated path
@@ -1346,8 +1368,10 @@ impl Drop for Level {
 ```
 
 ```rust
+use std::hash::{BuildHasher, RandomState};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// A listing level; a nested one reads a temp copy it made.
 struct Level {
@@ -1355,15 +1379,23 @@ struct Level {
     outer: Option<Box<Level>>,
 }
 
-fn temp_root() -> PathBuf {
-    std::env::temp_dir().join(format!("app-{}", std::process::id()))
+static TEMP_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// The app's own temp folder, made at the first call: a random name, open to this user only.
+/// `create` fails on a name that exists, so a folder another user made first is never taken.
+fn temp_root() -> &'static Path {
+    TEMP_ROOT.get_or_init(|| {
+        let root = std::env::temp_dir().join(format!("app-{:x}", RandomState::new().hash_one(0)));
+        std::fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        root
+    })
 }
 
 impl Drop for Level {
     // Decided from what the level still owns when it dies.
     fn drop(&mut self) {
-        let mine = Arc::strong_count(&self.copy) == 1 && self.copy.starts_with(temp_root());
-        if !mine {
+        let ours = TEMP_ROOT.get().is_some_and(|root| self.copy.starts_with(root));
+        if !ours || Arc::strong_count(&self.copy) > 1 {
             return;
         }
         if let Err(e) = std::fs::remove_file(&*self.copy) {
@@ -1381,7 +1413,6 @@ fn leave(cur: &mut Option<Level>) {
 
 fn main() {
     let root = temp_root();
-    std::fs::create_dir_all(&root).unwrap();
     let copy = root.join("inner.tar");
     std::fs::write(&copy, b"x").unwrap();
     let outer = Level { copy: Arc::new(PathBuf::from("/data/pack.zip")), outer: None };
@@ -1389,7 +1420,7 @@ fn main() {
     leave(&mut cur);
     assert!(!Path::new(&copy).exists());
     assert!(cur.is_some_and(|l| l.outer.is_none()));
-    std::fs::remove_dir(&root).unwrap();
+    std::fs::remove_dir(root).unwrap();
 }
 ```
 
@@ -1413,12 +1444,14 @@ user needs a refresh key.
 #[cfg(test)]
 mod tests {
     use std::fs::{self, OpenOptions};
+    use std::hash::{BuildHasher, RandomState};
     use std::io::Write;
+    use std::os::unix::fs::DirBuilderExt;
 
     #[test]
     fn an_in_place_write_leaves_the_folder_mtime() {
-        let dir = std::env::temp_dir().join(format!("kb-folder-mtime-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = std::env::temp_dir().join(format!("mtime-{:x}", RandomState::new().hash_one(0)));
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
         let file = dir.join("app.log");
         fs::write(&file, b"one\n").unwrap();
         let before = fs::metadata(&dir).unwrap().modified().unwrap();
@@ -1495,11 +1528,30 @@ not stop it, and git(1)'s SECURITY section says running git in an untrusted repo
 unsafe. A file manager, prompt or status line that shows a branch by running `git` in
 whatever folder is open runs a stranger's program the moment the folder is opened. Read what
 you need from the files instead: the branch is `.git/HEAD` (`ref: refs/heads/<name>`, or a
-`gitdir:` file for a worktree or submodule). Hardening with `-c` options is a list git keeps
-outgrowing.
+`gitdir:` file for a worktree or submodule). These files are the stranger's too: a FIFO there
+holds a plain read for good and a link to `/dev/zero` fills the memory, so open without waiting
+and read a small regular file only; and an escape sequence in the name commands the terminal that
+draws it, so refuse a name with a control character. Hardening with `-c` options is a list git
+keeps outgrowing.
 
 ```rust
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+
+/// The text of a regular file of at most 4 KiB; `None` for anything else.
+fn read_small(path: &Path) -> Option<String> {
+    let mut open = std::fs::OpenOptions::new();
+    // O_NONBLOCK: the open of a FIFO returns at once instead of waiting for a writer.
+    let file = open.read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > 4096 {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(4096).read_to_string(&mut text).ok()?;
+    Some(text)
+}
 
 /// The current branch of the repository at `dir`, read from the files: no git
 /// process, so the repository's own config cannot run anything.
@@ -1509,11 +1561,39 @@ fn git_branch(dir: &Path) -> Option<String> {
         dot_git
     } else {
         // A worktree or submodule: `.git` is a file holding `gitdir: <path>`.
-        let text = std::fs::read_to_string(&dot_git).ok()?;
+        let text = read_small(&dot_git)?;
         dir.join(text.strip_prefix("gitdir:")?.trim())
     };
-    let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
-    head.trim().strip_prefix("ref: refs/heads/").map(str::to_owned)
+    let head = read_small(&git_dir.join("HEAD"))?;
+    let name = head.trim().strip_prefix("ref: refs/heads/")?;
+    // git refuses the ASCII control characters in a ref name, but not U+009B, which is ESC [ to
+    // some terminals; `is_control` covers both.
+    (!name.contains(char::is_control)).then(|| name.to_owned())
+}
+
+#[test]
+fn a_crafted_head_neither_reaches_the_terminal_nor_holds_the_reader() {
+    use std::hash::{BuildHasher, RandomState};
+    use std::os::unix::fs::DirBuilderExt;
+    use std::{fs, process::Command, sync::mpsc, thread, time::Duration};
+    let dir = std::env::temp_dir().join(format!("git-head-{:x}", RandomState::new().hash_one(0)));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let head = dir.join(".git/HEAD");
+    fs::create_dir(dir.join(".git")).unwrap();
+    fs::write(&head, "ref: refs/heads/main\n").unwrap();
+    assert_eq!(git_branch(&dir).as_deref(), Some("main"));
+    for name in ["\x1b[2Jmain", "\u{9b}2Jmain"] {
+        fs::write(&head, format!("ref: refs/heads/{name}\n")).unwrap();
+        assert_eq!(git_branch(&dir), None, "a control character reaches the terminal");
+    }
+    fs::remove_file(&head).unwrap();
+    assert!(Command::new("mkfifo").arg(&head).status().unwrap().success());
+    let (tx, rx) = mpsc::channel();
+    let repo = dir.clone();
+    thread::spawn(move || tx.send(git_branch(&repo)));
+    let answer = rx.recv_timeout(Duration::from_secs(5));
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(answer, Ok(None), "the read waits for a writer");
 }
 ```
 
@@ -1920,10 +2000,10 @@ fn with_stuck(problem: String, stuck: &[String]) -> String {
 
 #[test]
 fn a_blocked_way_back_is_named() {
-    let dir = std::env::temp_dir().join(format!("rollback-{}", std::process::id()));
-    if dir.exists() {
-        fs::remove_dir_all(&dir).unwrap(); // a run before this one stopped early
-    }
+    use std::hash::{BuildHasher, RandomState};
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("rollback-{:x}", RandomState::new().hash_one(0)));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     fs::create_dir_all(dir.join("track.flac/inside")).unwrap(); // blocks the old name
     let aside = dir.join(".track.flac.aside");
     fs::write(&aside, b"old").unwrap();
@@ -1949,27 +2029,56 @@ every undo path calls. A test fixture that builds the "done" state by hand must 
 records too. One that writes only the moved file cannot see a record left behind.
 
 ```rust
-use std::fs;
-use std::io::{self, ErrorKind};
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-/// Puts `file` into `trash` (the freedesktop layout): the info file, then the rename.
+/// Puts `file` into `trash` (the freedesktop layout): the info file, then the rename. A name
+/// taken there gets a number. The layout's `DeletionDate=` line (local time) is left out here.
 pub fn put(trash: &Path, file: &Path) -> io::Result<PathBuf> {
     let name = file.file_name().ok_or(ErrorKind::InvalidInput)?;
-    let mut info_name = name.to_os_string();
-    info_name.push(".trashinfo");
-    let info = trash.join("info").join(info_name);
-    fs::write(&info, format!("[Trash Info]\nPath={}\n", file.display()))?;
-    let target = trash.join("files").join(name);
-    if let Err(error) = fs::rename(file, &target) {
-        fs::remove_file(&info)?;
-        return Err(error);
+    let from = percent_encoded(&std::path::absolute(file)?);
+    for n in 1..1000 {
+        let mut free = name.to_os_string();
+        if n > 1 {
+            free.push(format!(".{n}"));
+        }
+        let target = trash.join("files").join(&free);
+        if target.symlink_metadata().is_ok() {
+            continue; // there without an info file: the rename would replace it
+        }
+        free.push(".trashinfo");
+        let info = trash.join("info").join(free);
+        // `create_new` fails on a name that is taken, so two programs never share one.
+        let mut record = match File::create_new(&info) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            other => other?,
+        };
+        let moved = write!(record, "[Trash Info]\nPath={from}\n")
+            .and_then(|()| fs::rename(file, &target));
+        if let Err(error) = moved {
+            fs::remove_file(&info)?;
+            return Err(error);
+        }
+        return Ok(target);
     }
-    Ok(target)
+    Err(io::Error::new(ErrorKind::AlreadyExists, "no free name in the trash"))
 }
 
-/// Takes `trashed` back out to `to`: the rename, then the info file that named it.
+/// The path as the info file holds it: a space, a `%` or a newline becomes `%XX`.
+fn percent_encoded(path: &Path) -> String {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"/-_.~".contains(&b);
+    let bytes = path.as_os_str().as_bytes().iter();
+    bytes.map(|&b| if plain(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Takes `trashed` back out to `to`: the rename, then the info file that named it. A `to` that is
+/// taken is refused; one made between this look and the rename is still replaced.
 pub fn restore(trashed: &Path, to: &Path) -> io::Result<()> {
+    if to.symlink_metadata().is_ok() {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
     fs::rename(trashed, to)?;
     let (Some(files), Some(name)) = (trashed.parent(), trashed.file_name()) else {
         return Ok(());
@@ -1984,18 +2093,28 @@ pub fn restore(trashed: &Path, to: &Path) -> io::Result<()> {
 
 #[test]
 fn a_restore_leaves_no_entry_behind() {
-    let dir = std::env::temp_dir().join(format!("trash-undo-{}", std::process::id()));
-    if dir.exists() {
-        fs::remove_dir_all(&dir).unwrap(); // a run before this one stopped early
+    use std::hash::{BuildHasher, RandomState};
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("trash-undo-{:x}", RandomState::new().hash_one(0)));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    for folder in ["a", "b", "trash/files", "trash/info"] {
+        fs::create_dir_all(dir.join(folder)).unwrap();
     }
-    fs::create_dir_all(dir.join("trash/files")).unwrap();
-    fs::create_dir_all(dir.join("trash/info")).unwrap();
-    let file = dir.join("track.flac");
-    fs::write(&file, b"original").unwrap();
-    let trashed = put(&dir.join("trash"), &file).unwrap();
-    restore(&trashed, &file).unwrap();
-    assert_eq!(fs::read(&file).unwrap(), b"original");
-    assert_eq!(fs::read_dir(dir.join("trash/info")).unwrap().count(), 0);
+    let trash = dir.join("trash");
+    let (one, two) = (dir.join("a/my notes"), dir.join("b/my notes"));
+    fs::write(&one, b"one").unwrap();
+    fs::write(&two, b"two").unwrap();
+    let first = put(&trash, &one).unwrap();
+    let second = put(&trash, &two).unwrap();
+    assert_eq!(fs::read(&first).unwrap(), b"one", "the second of one name replaced the first");
+    let info = fs::read_to_string(trash.join("info/my notes.trashinfo")).unwrap();
+    assert!(info.ends_with("/a/my%20notes\n"), "{info}");
+    restore(&first, &one).unwrap();
+    assert!(restore(&second, &one).is_err(), "it would replace the first");
+    restore(&second, &two).unwrap();
+    assert_eq!(fs::read(&one).unwrap(), b"one");
+    assert_eq!(fs::read(&two).unwrap(), b"two");
+    assert_eq!(fs::read_dir(trash.join("info")).unwrap().count(), 0);
     fs::remove_dir_all(&dir).unwrap();
 }
 ```
@@ -2028,10 +2147,10 @@ pub fn key_path(path: &Path) -> io::Result<PathBuf> {
 #[cfg(unix)]
 #[test]
 fn a_link_and_its_target_are_one_key() {
-    let dir = std::env::temp_dir().join(format!("key-path-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).unwrap(); // a run before this one stopped early
-    }
+    use std::hash::{BuildHasher, RandomState};
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("key-path-{:x}", RandomState::new().hash_one(0)));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     std::fs::create_dir_all(dir.join("share/music")).unwrap();
     std::os::unix::fs::symlink(dir.join("share"), dir.join("nas")).unwrap();
     let through_link = key_path(&dir.join("nas/music")).unwrap();
@@ -2321,6 +2440,7 @@ refuse anyway.
 
 ```rust
 use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 /// mtree is read only for a file named as one or starting with its header.
@@ -2333,13 +2453,22 @@ fn mtree_wanted(path: &Path) -> bool {
         return true;
     }
     let mut head = [0u8; 6];
-    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"#mtree"
+    let mut open = std::fs::OpenOptions::new();
+    // O_NONBLOCK: a plain open of a FIFO in the folder would wait for a writer.
+    open.read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && &head == b"#mtree"
 }
 
 #[test]
 fn a_bare_word_file_is_not_mtree() {
-    let dir = std::env::temp_dir().join(format!("mtree-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    use std::hash::{BuildHasher, RandomState};
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("mtree-{:x}", RandomState::new().hash_one(0)));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let plain = dir.join("hostname");
     std::fs::write(&plain, "myhost\n").unwrap();
     let signed = dir.join("list");
@@ -2347,7 +2476,13 @@ fn a_bare_word_file_is_not_mtree() {
     assert!(!mtree_wanted(&plain));
     assert!(mtree_wanted(&signed));
     assert!(mtree_wanted(Path::new("set.mtree")));
+    let fifo = dir.join("fifo");
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(mtree_wanted(&fifo)));
+    let answer = rx.recv_timeout(std::time::Duration::from_secs(5));
     std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(answer, Ok(false), "the open waits for a writer");
 }
 ```
 
@@ -2412,13 +2547,15 @@ pub fn drain(fd: RawFd) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::hash::{BuildHasher, RandomState};
     use std::os::fd::AsRawFd;
+    use std::os::unix::fs::DirBuilderExt;
     use std::time::Duration;
 
     #[test]
     fn a_late_writer_finds_the_held_reader() {
-        let dir = std::env::temp_dir().join(format!("fifo-late-writer-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::env::temp_dir().join(format!("late-{:x}", RandomState::new().hash_one(0)));
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
         let path = dir.join("line");
         let rd = make_fifo(path.to_str().unwrap()).unwrap();
         // The parent gave up long ago; the writer opens now and must not block.
@@ -2575,7 +2712,7 @@ goes, and the master a few seconds later.
 
 ## Closing a locked file may not free its lock: a child being started holds a copy, so call `unlock()`
 
-**Applies:** general · **Recorded cases:** 1
+**Applies:** general · **Recorded cases:** 2
 
 `File::try_lock` is `flock`: the lock belongs to the open file description, not to the handle. A `fork` copies every
 handle, and close-on-exec drops the copy only when the child reaches its exec. A lock given back by dropping the `File`
@@ -2604,8 +2741,9 @@ impl Drop for Locked {
 
 #[test]
 fn a_copy_of_the_handle_does_not_keep_the_lock() {
-    let path = std::env::temp_dir().join(format!("locked-{}", std::process::id()));
-    let file = File::create(&path).unwrap();
+    use std::hash::{BuildHasher, RandomState};
+    let path = std::env::temp_dir().join(format!("locked-{:x}", RandomState::new().hash_one(0)));
+    let file = File::create_new(&path).unwrap();
     let copy = file.try_clone().unwrap(); // what a forked child holds
     drop(Locked::of(file).unwrap());
     assert!(Locked::of(File::open(&path).unwrap()).is_some());

@@ -81,3 +81,14 @@ pub fn follow_target(row: usize, stride: f32, view_h: f32, offset: f32, force: b
     Some((top - view_h * 0.4).max(0.0))
 }
 ```
+
+## A list that makes its rows on demand is checked at its lowest row, and by how many rows it made
+
+**Applies:** general · **Caught by:** after a turn of the wheel, a check that the lowest row on screen has its content; a count of the rows made before the first frame, on a list of 50,000 · **Recorded cases:** 1
+
+A list that makes rows or pictures only when they come into view can fail in two ways that look
+like something else. The toolkit scrolls it by itself (wheel, bar, finger) and never tells the
+code that makes the rows, so the new part stays empty. Or it quietly makes every row at once, and
+the window seems to hang. Connect the toolkit's own scroll position to the code that makes the
+rows, not only the scrolling the app does itself. A check that "the list moved" passes in the
+first case: look at the lowest row.

@@ -50,8 +50,10 @@ only when a question needs that one value, and then through a mask that
 walks every dict and list, so a secret nested in a list of objects is masked
 as well as one at the top. Try the mask on a synthetic file with a nested
 secret before it runs on a real one. A mask by key name over-masks (`hotkey`
-matches `key`), which is the safe side, and it misses a secret inside a value
-(`obsws://:pw@host` under `url`); the shape-first print covers both.
+matches `key`, `mapping` matches `pin`), which is the safe side. It misses a
+secret under a name that is not on its list, and one inside a value
+(`obsws://:pw@host` under `url`); the shape-first print covers both: read the
+names there, and add yours to the list.
 
 ```python
 # BAD
@@ -60,7 +62,8 @@ for k, v in settings.items():
 ```
 
 ```python
-SECRET_WORDS = ("password", "passwd", "secret", "token", "key", "auth")
+# parts of a name: "pass" is also in password, passwd and passphrase. A name with none of them is printed.
+SECRET_WORDS = ("pass", "pwd", "pin", "psk", "secret", "token", "key", "auth", "cred", "cookie", "session")
 
 
 def is_secret(name):
@@ -91,6 +94,9 @@ assert "s2" in repr(shallow)                                   # the trap
 assert "s1" not in repr(redact(settings)) and "s2" not in repr(redact(settings))
 assert shape(settings) == ["$.server_password: str", "$.connections[0].host: str",
                            "$.connections[0].password: str"]
+for name in ("passphrase", "pwd", "pass", "credentials", "Cookie", "wifi_psk", "pin", "session_id"):
+    assert redact({"a": [{name: "s3"}]}) == {"a": [{name: "<redacted>"}]}, name
+assert redact({"seed": "s4"}) == {"seed": "s4"}                 # not on the list: printed
 ```
 
 ## A client's account reads only: refuse writes in the dependency that resolves the user, not route by route

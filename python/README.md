@@ -1,4 +1,4 @@
-# Python: 150 lessons
+# Python: 154 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -138,6 +138,8 @@ Written by a script from private notes; never edited here.
 - [Closing a socket another thread reads: `shutdown()` first, then join the reader, then `close()`](processes.md#closing-a-socket-another-thread-reads-shutdown-first-then-join-the-reader-then-close)
 - [Who holds a file open, from `/proc/<pid>/fd`: resolve the path first, and read each link on its own](processes.md#who-holds-a-file-open-from-procpidfd-resolve-the-path-first-and-read-each-link-on-its-own)
 - [A build that writes a set of files also removes what left the set](processes.md#a-build-that-writes-a-set-of-files-also-removes-what-left-the-set)
+- [To stop a blocking httpx request from another thread, shut its socket down: the `trace` extension hands it over](processes.md#to-stop-a-blocking-httpx-request-from-another-thread-shut-its-socket-down-the-trace-extension-hands-it-over)
+- [A Limnoria command that waits freezes the whole bot, `threaded = True` or not: the plugin's lock covers its messages too](processes.md#a-limnoria-command-that-waits-freezes-the-whole-bot-threaded--true-or-not-the-plugins-lock-covers-its-messages-too)
 
 ## Source
 
@@ -148,6 +150,8 @@ Written by a script from private notes; never edited here.
 - [A Typer app called with `standalone_mode=False` returns its exit status: read the return value, and catch Typer's own errors, not Click's](source.md#a-typer-app-called-with-standalone_modefalse-returns-its-exit-status-read-the-return-value-and-catch-typers-own-errors-not-clicks)
 - [A system package's broken stub fails mypy in a project that never imports it: skip that module, stubs included](source.md#a-system-packages-broken-stub-fails-mypy-in-a-project-that-never-imports-it-skip-that-module-stubs-included)
 - [A star import can shadow a builtin: Limnoria's `from supybot.commands import *` replaces `any`, and the call fails with a bare `AssertionError`](source.md#a-star-import-can-shadow-a-builtin-limnorias-from-supybotcommands-import--replaces-any-and-the-call-fails-with-a-bare-assertionerror)
+- [Take flags from both ends of a chat command: `getopt.getopt` and Limnoria's `getopts` stop at the first plain word](source.md#take-flags-from-both-ends-of-a-chat-command-getoptgetopt-and-limnorias-getopts-stop-at-the-first-plain-word)
+- [Make a path from the command line absolute before using its name: `Path(".").name` is empty](source.md#make-a-path-from-the-command-line-absolute-before-using-its-name-pathname-is-empty)
 
 ## Testing
 

@@ -34,15 +34,19 @@ client asks for that has a `.service` file there is started on demand. An egui a
 names as the user's own. Give the private bus a config file instead: `<type>session</type>`, the
 listen address, a permissive policy, and no `<servicedir>` or `<standard_session_servicedirs/>`.
 A name nobody owns then fails at once with `ServiceUnknown`, the app runs without the
-accessibility bus, and every process on the bus is the test's. Keep the `unix:dir=` short: a
-socket path longer than `sun_path` (108 bytes) fails with `Socket name too long`.
+accessibility bus, and every process on the bus is the test's. The socket goes into a fresh
+`mktemp -d` folder for each run: a fixed name in `/tmp` can be made first by another user, who then
+owns the folder and can swap the socket. Keep the `unix:dir=` short: a socket path longer than
+`sun_path` (108 bytes) fails with `Socket name too long`.
 
-```xml
+```bash
+dir=$(mktemp -d /tmp/bus.XXXXXX)   # new for each run, mode 700, short; remove it after the run
+cat > "$dir/bus.conf" <<EOF
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig>
   <type>session</type>
-  <listen>unix:dir=/tmp/test-bus</listen>
+  <listen>unix:dir=$dir</listen>
   <auth>EXTERNAL</auth>
   <policy context="default">
     <allow send_destination="*" eavesdrop="true"/>
@@ -50,10 +54,14 @@ socket path longer than `sun_path` (108 bytes) fails with `Socket name too long`
     <allow own="*"/>
   </policy>
 </busconfig>
+EOF
+dbus-daemon --config-file="$dir/bus.conf" --nofork --print-address=1
 ```
 
-Start it with `dbus-daemon --config-file=bus.conf --nofork --print-address=1` and hand the
-printed address to the app as `DBUS_SESSION_BUS_ADDRESS`.
+The last line runs until it is killed: start it in the background, record its pid, and hand the
+printed address to the app as `DBUS_SESSION_BUS_ADDRESS`. Run on dbus 1.16.6 with a second user:
+in a fixed folder which that user had made first, the bus started and they could move its socket
+away; in the fresh one they were refused.
 
 ## A settle probe holds a picture longer than any animation on the way, and its crops are read
 
@@ -265,3 +273,14 @@ A UI suite waits for a line or a value for at most N seconds, then goes on, and 
 at something else it passes, and nobody learns that the wait never saw what it waited for. The suite is only slow. Let
 the helper print the caller's file and line for every wait of a second or more that ran out. A check that something does NOT
 happen has to run its time out: give it a call of its own (`never(pred, secs, why)`), so that the note stays a fault.
+
+## A test that closes a winit program on Windows waits for its title first: the first window of the process is not the app's
+
+**Applies:** winit, Windows · **Seen on:** winit 0.30.13 (eframe 0.38.1), Windows 11 26300 · **Caught by:** a test: the program hung at quit · **Recorded cases:** 1
+
+A test script starts the program, takes the process's main window and asks it to close (`Process.CloseMainWindow`, `WM_CLOSE`).
+winit makes a window of its own before the app's: "Winit Thread Event Target", which takes the event loop's messages. It has
+no title and no size, but it is marked visible, since it has to get `WM_PAINT`. Right after a start it is the only window of the
+process, so Windows calls it the main one. Closing it takes the event loop's messages away: the app's window stays, drawn once,
+and never reacts again. It looks like a freeze in the app. Wait for a window whose title is the app's, look the handle up anew
+(`Process.Refresh()`) before the close, and only then ask.

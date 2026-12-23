@@ -1,15 +1,16 @@
 # Go: files
 
-## A file that holds a secret is created 0600, and a rewrite chmods it: `os.WriteFile` keeps an old file's mode
+## A file that holds a secret is created 0600, and a rewrite renames a new 0600 file over it: `os.WriteFile` keeps an old file's mode
 
 **Applies:** go · **Caught by:** gosec (G306, the create mode only) · **Recorded cases:** 1
 
 `os.WriteFile(p, b, perm)` uses `perm` only when it creates `p`; over an existing file it truncates and writes,
 and the old mode stays. A config, token or key file written `0o644` is readable by every account on the
 machine, and a later fix to `0o600` changes nothing for the files already out there. Write a file that holds or
-will hold a secret with `0o600`, call `os.Chmod(p, 0o600)` after writing over one, and for a file the user edits
-by hand (which the program must not chmod behind their back) say at load which keys it holds and the `chmod`
-that closes it.
+will hold a secret with `0o600`, and to rewrite one, write a new `0o600` file beside it and rename that over the
+old. A chmod after the write comes too late: the secret is in a readable file until then, and stays there when the
+write fails halfway. For a file the user edits by hand (which the program must not chmod behind their back) say at
+load which keys it holds and the `chmod` that closes it.
 
 ```go
 // BAD
@@ -21,15 +22,28 @@ func initConfig(p string) error {
 ```go
 package secretfile
 
-import "os"
+import (
+	"errors"
+	"os"
+	"path/filepath"
+)
 
-// Write writes b to p readable by its owner only, also when p already exists:
-// os.WriteFile's mode applies only when it creates the file.
+// Write puts b at p, readable by its owner only, also when a readable p exists:
+// b goes into a new file beside p, which os.CreateTemp makes 0600, and that file
+// takes p's name once it is whole. A p that is a link is replaced, not followed.
 func Write(p string, b []byte) error {
-	if err := os.WriteFile(p, b, 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(p), "."+filepath.Base(p)+".*")
+	if err != nil {
 		return err
 	}
-	return os.Chmod(p, 0o600)
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Sync(), f.Close()); err == nil {
+		err = os.Rename(f.Name(), p)
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
+	}
+	return nil
 }
 ```
 
@@ -38,6 +52,7 @@ func Write(p string, b []byte) error {
 package secretfile
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -51,8 +66,16 @@ func TestWriteTightensAnOldFile(t *testing.T) {
 	if err := os.Chmod(p, 0o644); err != nil { // the file an older release wrote
 		t.Fatal(err)
 	}
+	reader, err := os.Open(p) // another account has the readable file open
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
 	if err := Write(p, []byte("api_key = \"k\"\n")); err != nil {
 		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(reader); err != nil || string(b) != "old" {
+		t.Errorf("the readable file holds %q (%v), want the old text", b, err)
 	}
 	fi, err := os.Stat(p)
 	if err != nil {

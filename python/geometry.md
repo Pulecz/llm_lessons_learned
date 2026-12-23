@@ -52,14 +52,20 @@ row. A program that knows from its own metadata that the first row is north gets
 grid, with no warning. Hand GDAL the corners with `-a_ullr`, and the order stays. Test it on a
 picture in which no two rows are equal, and check real data against a second source.
 
+GDAL picks the reader by a file's content, not by its name: a `.png` from someone else can hold a
+VRT document, whose pixels come from any other file it names. Say the format with `-if`, and give
+an absolute path, which is never an option.
+
 ```python
 import pathlib
 import subprocess
 import tempfile
 
 
-def rows(picture: str, w: int, h: int, *corners: str) -> list[list[int]]:
-    out = subprocess.run(["gdal_translate", "-q", "-of", "AAIGrid", *corners, picture, "/vsistdout/"],
+def rows(picture: str, driver: str, h: int, *corners: str) -> list[list[int]]:
+    """The last `h` lines of the grid. driver: the one format to read, "PNG" or "PNM"."""
+    path = str(pathlib.Path(picture).resolve(strict=True))
+    out = subprocess.run(["gdal_translate", "-q", "-if", driver, "-of", "AAIGrid", *corners, path, "/vsistdout/"],
                          stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True).stdout
     return [[int(v) for v in line.split()] for line in out.splitlines()[-h:]]
 
@@ -67,6 +73,13 @@ def rows(picture: str, w: int, h: int, *corners: str) -> list[list[int]]:
 with tempfile.TemporaryDirectory() as d:
     p = pathlib.Path(d, "t.pgm")
     p.write_bytes(b"P5\n2 2\n255\n" + bytes([1, 2, 3, 4]))
-    assert rows(str(p), 2, 2) == [[3, 4], [1, 2]]  # mirrored
-    assert rows(str(p), 2, 2, "-a_ullr", "0", "2", "2", "0") == [[1, 2], [3, 4]]
+    assert rows(str(p), "PNM", 2) == [[3, 4], [1, 2]]  # mirrored
+    assert rows(str(p), "PNM", 2, "-a_ullr", "0", "2", "2", "0") == [[1, 2], [3, 4]]
+    up = pathlib.Path(d, "up.png")  # a VRT document under a picture's name
+    up.write_text('<VRTDataset rasterXSize="2" rasterYSize="2"><VRTRasterBand dataType="Byte" band="1"><SimpleSource>'
+                  f"<SourceFilename>{p}</SourceFilename></SimpleSource></VRTRasterBand></VRTDataset>")
+    try:
+        raise AssertionError(f"pixels of another file: {rows(str(up), 'PNG', 2)}")
+    except subprocess.CalledProcessError:
+        pass
 ```

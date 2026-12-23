@@ -446,7 +446,7 @@ body { margin: 0; }
 
 ## A row of controls wraps, or it pushes controls past the right edge unseen: a browser test finds every control outside the window
 
-**Applies:** css, playwright · **Caught by:** a browser test at each house width that lists every visible control whose right edge is past the window · **Recorded cases:** 1
+**Applies:** css, playwright · **Caught by:** a browser test at each house width that lists every visible control whose right edge is past the window · **Recorded cases:** 2
 
 A flex row of controls (a header with edit forms, a bulk bar) does not wrap by default. When its items no
 longer fit, the ones at the end sit past the right edge: the page gets a sideways scroll nobody uses, and the

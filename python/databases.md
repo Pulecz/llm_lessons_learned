@@ -307,6 +307,8 @@ def is_lock(path: Path) -> bool:
 def copy_index(source: Path, target: Path, group: str) -> None:
     """Copy one index for a service; the copying user and the service's are both in `group`."""
     target.mkdir(parents=True)
+    shutil.chown(target, group=group)
+    target.chmod(0o750)  # the files get the umask's mode, often 0644: this keeps other accounts out
     for f in source.iterdir():
         if not is_lock(f):
             shutil.copyfile(f, target / f.name)
@@ -326,6 +328,7 @@ with tempfile.TemporaryDirectory() as d:
         (source / name).touch()
     copy_index(source, target, grp.getgrgid(os.getgid()).gr_name)  # yours: the shared group
     assert sorted(p.name for p in target.iterdir()) == [".tantivy-meta.lock", "meta.json"]
+    assert stat.S_IMODE(target.stat().st_mode) == 0o750
 print("ok")
 ```
 
@@ -369,8 +372,10 @@ A benchmark's number holds for the exact SQL it ran. In DuckDB an IN list of lit
 sorted column skips row groups only when another predicate narrows them, such as the leading
 sort key; without it, 100 random UUIDs span every row group and the list becomes a MARK hash
 join over the whole column. Keep the call's SQL in one constant that the call, its test and
-its benchmark all use. If the call needs an index, pin it with `EXPLAIN ANALYZE`: DuckDB picks
-the index scan at run time, and a plain `EXPLAIN` prints "Sequential Scan" with or without it.
+its benchmark all use, with `?` for each id and the ids bound: an id from a request, put between
+quotes, can end the literal and add SQL, and the plan is the same. If the call needs an index,
+pin it with `EXPLAIN ANALYZE`: DuckDB picks the index scan at run time, and a plain `EXPLAIN`
+prints "Sequential Scan" with or without it.
 
 ```python
 import duckdb
@@ -381,22 +386,29 @@ con.execute("INSERT INTO redirect SELECT ['a', 'b', 'c'][1 + i % 3], uuid(), uui
             "FROM range(300000) t(i) ORDER BY 1, 2")
 ids = [str(r[0]) for r in con.execute("SELECT old_id FROM redirect USING SAMPLE 100 ROWS").fetchall()]
 
-# One SQL text, shared by the call, its test and its benchmark
+# One SQL text, shared by the call, its test and its benchmark; {} takes only question marks
 SQL = "SELECT old_id, new_id FROM redirect WHERE old_id IN ({})"
 
 
-def scan_type(sql: str) -> str:
+def lookup(ids: list[str], prefix: str = "") -> list[tuple]:
+    return con.execute(prefix + SQL.format(", ".join("?" * len(ids))), ids).fetchall()
+
+
+def scan_type(ids: list[str]) -> str:
     # Plain EXPLAIN prints "Sequential Scan" either way: DuckDB picks the index at run time
-    plan = con.execute("EXPLAIN ANALYZE " + sql).fetchall()[0][1]
+    plan = lookup(ids, "EXPLAIN ANALYZE ")[0][1]
     return "Index Scan" if "Index Scan" in plan else "Sequential Scan"
 
 
-literal = SQL.format(", ".join(f"'{x}'" for x in ids))
 # BAD: the benchmark timed SQL + " AND kind = 'a'" and pruned by the sort key; the call has no kind
-assert scan_type(literal) == "Sequential Scan"
+assert scan_type(ids) == "Sequential Scan"
 con.execute("CREATE UNIQUE INDEX idx_redirect_old ON redirect (old_id)")
-assert scan_type(literal) == "Index Scan"
-print("ok")
+assert scan_type(ids) == "Index Scan" and len(lookup(ids)) == 100
+hostile = ids[0] + "') OR ('1' = '1"
+try:
+    raise SystemExit(f"{len(lookup([hostile]))} rows for one id")  # between quotes: 300,000
+except duckdb.ConversionException:
+    print("ok")  # bound it stays one value, and is no UUID
 ```
 
 ## Build a SQLite file on the local disk; ship the finished, checked file to a network share in one sequential copy
@@ -412,6 +424,10 @@ switch it to `journal_mode=DELETE` so it is one file, check it there, then strea
 file to the share in one sequential write under a temporary name and rename it. A test that
 names the destination asserts no `sqlite3.connect` path is under it.
 
+`sqlite3.connect` and `open` make a file with the umask's mode, so the copy of a 0600 database
+is readable by every account: make both copies 0600 when they are created. A share has access
+rules of its own (mount options, the server), and the mode may count for nothing there.
+
 ```python
 import os
 import shutil
@@ -421,6 +437,12 @@ from compression import zstd
 
 local = tempfile.mkdtemp()  # the data dir's disk
 share = tempfile.mkdtemp()  # stands in for an sshfs, NFS or SMB mount
+
+
+def private(path, flags):
+    """For open(): a new file is 0600 from the start, whatever the umask; one that exists keeps its mode."""
+    return os.open(path, flags, 0o600)
+
 
 live = os.path.join(local, "app.db")
 src = sqlite3.connect(live)
@@ -434,6 +456,7 @@ src.commit()  # the rows sit in app.db-wal; a plain cp of app.db misses them
 
 # GOOD: build and check the copy on the local disk ...
 staged = os.path.join(local, "app.db.staged")
+open(staged, "wb", opener=private).close()  # sqlite3.connect would make it with the umask's mode
 dst = sqlite3.connect(staged)
 src.backup(dst)
 dst.execute("PRAGMA journal_mode=DELETE")  # one self-contained file, no -wal or -shm
@@ -443,12 +466,15 @@ src.close()
 
 # ... then ship the finished file in one sequential write, renamed when complete
 final = os.path.join(share, "app.db.zst")
-with open(staged, "rb") as f, zstd.open(final + ".tmp", "wb", level=3) as out:
-    shutil.copyfileobj(f, out, 1 << 20)
+with open(staged, "rb") as f, open(final + ".tmp", "wb", opener=private) as raw:
+    with zstd.open(raw, "wb", level=3) as out:
+        shutil.copyfileobj(f, out, 1 << 20)
 os.replace(final + ".tmp", final)
+modes = [oct(os.stat(p).st_mode & 0o777) for p in (staged, final)]
 os.remove(staged)
 
-print(sorted(os.listdir(share)))  # ['app.db.zst']
+print(sorted(os.listdir(share)), modes)  # ['app.db.zst'] ['0o600', '0o600']
+assert modes == ["0o600", "0o600"]
 ```
 
 ## Commit SQLite rows in batches after the files they record, and time file-heavy code on the disk it ships to, never in tmpfs

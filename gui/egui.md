@@ -202,10 +202,34 @@ ui.label(RichText::new(icon).family(FontFamily::Name("phosphor".into()))); // pa
 egui-file-dialog's save mode focuses its name field, and a focused `TextEdit` takes the first
 Esc for itself, so the picker closes on the second. While the picker is open, take Esc before
 its update and close it yourself. A name typed with `~/Desktop/` is joined onto the current
-folder as it is (`<folder>/~/Desktop/x.jpg`): treat a `~` component in the picked path as home
-from there on. Its `/` shortcut (type a folder path) fires inside the name field too, and a
-typed path must be a folder, so a full file path cannot be typed anywhere; the keyboard route
-is Home, then `~/Desktop/` in front of the name.
+folder as it is (`<folder>/~/Desktop/x.jpg`): read that `~` as home, but only where no folder
+named `~` exists. A downloaded tree can hold a real one, and a path inside it must not turn into
+one in the home. The picker asks before an overwrite about the path as joined, never about the
+expanded one: look for a file there yourself and show the final path in the question. Its `/`
+shortcut (type a folder path) fires inside the name field too, and a typed path must be a folder,
+so a full file path cannot be typed anywhere; the keyboard route is Home, then `~/Desktop/` in
+front of the name.
+
+```rust
+use std::path::{Path, PathBuf};
+
+/// The path a save dialog's user meant. `found` looks on the disk: `|p| p.symlink_metadata().is_ok()`.
+/// Limit: `~/` typed in a folder that holds a real `~` means that one, so show the result.
+pub fn expand_home(picked: &Path, home: &Path, found: impl Fn(&Path) -> bool) -> PathBuf {
+    let tilde = picked.ancestors().skip(1).find(|d| d.file_name().is_some_and(|n| n == "~"));
+    match tilde.filter(|d| !found(d)).map(|d| picked.strip_prefix(d)) {
+        Some(Ok(rest)) => home.join(rest),
+        _ => picked.to_path_buf(),
+    }
+}
+
+#[test]
+fn only_a_tilde_that_is_no_folder_means_home() {
+    let (picked, home) = (Path::new("/pics/~/a/x.jpg"), Path::new("/home/me"));
+    assert_eq!(expand_home(picked, home, |_| false), Path::new("/home/me/a/x.jpg"));
+    assert_eq!(expand_home(picked, home, |p| p == Path::new("/pics/~")), picked);
+}
+```
 
 ## A keyboard-first app opens its file picker with the path line ready; the click-only look is a setting
 

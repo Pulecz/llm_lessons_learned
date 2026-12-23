@@ -160,7 +160,8 @@ edit that leaves a variable or an import unused does not compile, and `go test` 
 the check reports a catch that no test made. A check that greps the output for `--- FAIL:` lines instead errs the
 other way: a build failure prints none, and reads as a mutation no test caught. Compile the package's tests first
 (`go test -run '^$'` builds them and runs none); a mutation that does not build proves nothing and is rewritten so it
-does (`x == y || y >= 0` for `true`, keeping `y` used).
+does (`x == y || y >= 0` for `true`, keeping `y` used). A test name that matches no test exits 0 as well (`[no tests to
+run]`), and so does a skipped test: a mutation survived only when the output has the test's own `--- PASS:` line.
 
 ```go
 // BAD: any non-zero exit counts as caught, a build failure included
@@ -175,7 +176,9 @@ package mutate
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
+	"strings"
 )
 
 // Outcome is what one mutation run showed.
@@ -187,8 +190,13 @@ const (
 	NoBuild                 // the mutated package did not compile: proves nothing
 )
 
-// Run builds the package's tests in dir (running none), then runs test.
+// Run builds the package's tests in dir (running none), then runs test. A pkg
+// that starts with "-" would be a flag of go test, and -exec= runs a program.
+// A test that did not run is an error: go test exits 0 for a name it cannot find.
 func Run(dir, pkg, test string) (Outcome, error) {
+	if strings.HasPrefix(pkg, "-") {
+		return NoBuild, fmt.Errorf("package %q starts with a dash", pkg)
+	}
 	build := exec.Command("go", "test", "-count=1", "-run", "^$", pkg)
 	build.Dir = dir
 	if err := build.Run(); err != nil {
@@ -198,17 +206,59 @@ func Run(dir, pkg, test string) (Outcome, error) {
 		}
 		return NoBuild, err
 	}
-	run := exec.Command("go", "test", "-count=1", "-run", "^"+test+"$", pkg)
+	run := exec.Command("go", "test", "-count=1", "-v", "-run", "^"+test+"$", pkg)
 	run.Dir = dir
-	err := run.Run()
+	out, err := run.Output()
 	var exit *exec.ExitError
 	switch {
+	case err == nil && !strings.Contains(string(out), "--- PASS: "+test+" ("):
+		return Survived, fmt.Errorf("%s did not run in %s: no such test, or skipped", test, pkg)
 	case err == nil:
 		return Survived, nil
 	case errors.As(err, &exit):
 		return Caught, nil
 	default:
 		return Survived, err
+	}
+}
+```
+
+```go
+// file: mutate_test.go
+package mutate
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestRunRefusesAFlag(t *testing.T) {
+	if _, err := Run(t.TempDir(), "-exec=echo", "TestX"); err == nil {
+		t.Error("a flag was taken as a package")
+	}
+}
+
+func TestRunRefusesATestThatDidNotRun(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod": "module m\n",
+		"m_test.go": "package m\n\nimport \"testing\"\n\nfunc TestPasses(*testing.T) {}\n\n" +
+			"func TestFails(t *testing.T) { t.Fail() }\n\nfunc TestSkips(t *testing.T) { t.Skip() }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for test, want := range map[string]Outcome{"TestPasses": Survived, "TestFails": Caught} {
+		if got, err := Run(dir, ".", test); got != want || err != nil {
+			t.Errorf("%s: outcome %v, error %v, want outcome %v", test, got, err, want)
+		}
+	}
+	for _, test := range []string{"TestGone", "TestSkips"} {
+		if got, err := Run(dir, ".", test); err == nil {
+			t.Errorf("%s did not run: outcome %v and no error", test, got)
+		}
 	}
 }
 ```
@@ -221,7 +271,9 @@ A config file copied with a data folder still names the folder it was written fo
 through its config then reads the original: a change made in the copy alone (an index on trial, a changed row) is
 not in the measured data, and the two sides of a comparison read one file. Write the copy's config for the copy
 when the copy is made, and print the path the program opened into each run's output; the record of a run names
-its data from that line, never from the flag that asked for it.
+its data from that line, never from the flag that asked for it. Replacing the folder's name in the config's text
+misses another spelling of it, such as a link's path, so read the paths back with the program's own config reader and
+fail when one lies outside the copy.
 
 ```go
 // BAD: the config is copied as it is; a server built from it opens the original's data
@@ -235,15 +287,17 @@ for _, name := range []string{"data.db", "keys.json", "config.toml"} {
 package trialcopy
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
 // Copy copies the named files of src into dst, then writes dst's config from
-// src's with every mention of src replaced by dst, so that a program started
-// on dst's config opens dst's data.
-func Copy(src, dst, config string, files ...string) error {
+// src's with every mention of src replaced by dst. paths is the program's own
+// reading of a config: every data path it opens, absolute. When one of them is
+// not in dst, src is spelled another way there: an error, and no config.
+func Copy(src, dst, config string, paths func(conf []byte) ([]string, error), files ...string) error {
 	root, err := os.OpenRoot(src)
 	if err != nil {
 		return err
@@ -267,7 +321,20 @@ func Copy(src, dst, config string, files ...string) error {
 	if err != nil {
 		return err
 	}
-	return out.WriteFile(config, []byte(strings.ReplaceAll(string(conf), filepath.Clean(src), filepath.Clean(dst))), 0o600)
+	conf = []byte(strings.ReplaceAll(string(conf), filepath.Clean(src), filepath.Clean(dst)))
+	opens, err := paths(conf)
+	if err != nil {
+		return err
+	}
+	if len(opens) == 0 {
+		return fmt.Errorf("%s names no data path", config)
+	}
+	for _, p := range opens {
+		if rel, err := filepath.Rel(dst, p); err != nil || !filepath.IsLocal(rel) {
+			return fmt.Errorf("%s: the copy would open %s, outside %s", config, p, dst)
+		}
+	}
+	return out.WriteFile(config, conf, 0o600)
 }
 ```
 
@@ -276,30 +343,42 @@ func Copy(src, dst, config string, files ...string) error {
 package trialcopy
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
+// dataDir stands in for the program's own config reader.
+func dataDir(conf []byte) ([]string, error) {
+	f := strings.Split(string(conf), `"`)
+	if len(f) != 3 {
+		return nil, errors.New("want one quoted path")
+	}
+	return []string{f[1]}, nil
+}
+
 func TestCopyConfigNamesTheCopy(t *testing.T) {
-	src, dst := t.TempDir(), t.TempDir()
+	src, link := t.TempDir(), filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(src, link); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(src, "data.db"), []byte("rows"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	conf := "data_dir = \"" + src + "\"\n"
-	if err := os.WriteFile(filepath.Join(src, "config.toml"), []byte(conf), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Copy(src, dst, "config.toml", "data.db"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(filepath.Join(dst, "config.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(got), src) || !strings.Contains(string(got), dst) {
-		t.Fatalf("the copy's config does not name the copy: %s", got)
+	for named, ok := range map[string]bool{src: true, link: false} { // link: src, spelled another way
+		dst := t.TempDir()
+		if err := os.WriteFile(filepath.Join(src, "config.toml"), []byte("data_dir = \""+named+"\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := Copy(src, dst, "config.toml", dataDir, "data.db"); (err == nil) != ok {
+			t.Errorf("a config that names %s: %v", named, err)
+		}
+		got, err := os.ReadFile(filepath.Join(dst, "config.toml"))
+		if ok != (err == nil) || ok && !strings.Contains(string(got), dst) {
+			t.Errorf("a config that names %s: the copy's is %q (%v)", named, got, err)
+		}
 	}
 }
 ```

@@ -29,7 +29,7 @@ Then paste this into the `CLAUDE.md` or `AGENTS.md` of your project, with the pa
   the lessons that match, and follow the rule, its reason and its code. Never read a folder whole.
 ```
 
-A lesson is about 1.5 kB of text, a list between 1 and 45 kB, the whole repo 1.7 MB: grep it, never load it.
+A lesson is about 1.6 kB of text, a list between 1 and 46 kB, the whole repo 1.8 MB: grep it, never load it.
 
 ## What a lesson looks like
 A title that is the rule, then the reason, then code. A block that starts with `BAD` is the code an agent wrote; the block

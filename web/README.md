@@ -1,4 +1,4 @@
-# Web pages: 128 lessons
+# Web pages: 132 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -12,6 +12,7 @@ Written by a script from private notes; never edited here.
 - [A handler test posts what the page posts: the path, the field names and every value its script sends](actions.md#a-handler-test-posts-what-the-page-posts-the-path-the-field-names-and-every-value-its-script-sends)
 - [A list page finds and adds: editing one item lives on that item's page, behind one edit, view first](actions.md#a-list-page-finds-and-adds-editing-one-item-lives-on-that-items-page-behind-one-edit-view-first)
 - [Back closes the top window: one history entry per window opened, never history.back() from the window's own close](actions.md#back-closes-the-top-window-one-history-entry-per-window-opened-never-historyback-from-the-windows-own-close)
+- [One module in several bundles is several modules: what belongs to the page is kept on window, and only the first copy listens](actions.md#one-module-in-several-bundles-is-several-modules-what-belongs-to-the-page-is-kept-on-window-and-only-the-first-copy-listens)
 - [A region swapped in by a script brings its own target: move the box's attributes with the content, and abort the last start's listeners](actions.md#a-region-swapped-in-by-a-script-brings-its-own-target-move-the-boxs-attributes-with-the-content-and-abort-the-last-starts-listeners)
 - [A dialog inside a closed details shows nothing and blocks the page: keep dialogs outside menus built from details](actions.md#a-dialog-inside-a-closed-details-shows-nothing-and-blocks-the-page-keep-dialogs-outside-menus-built-from-details)
 - [A worker's load failure reaches every view that waits on it: keep it as state the views read, not as one request's rejection](actions.md#a-workers-load-failure-reaches-every-view-that-waits-on-it-keep-it-as-state-the-views-read-not-as-one-requests-rejection)
@@ -20,6 +21,7 @@ Written by a script from private notes; never edited here.
 - [A link that carries state never equals an element's id: #n4 makes the browser jump on load, #show=n4 does not](actions.md#a-link-that-carries-state-never-equals-an-elements-id-n4-makes-the-browser-jump-on-load-shown4-does-not)
 - [A link into a scoped page targets the scope that holds the item, and a card with several links nests no anchors](actions.md#a-link-into-a-scoped-page-targets-the-scope-that-holds-the-item-and-a-card-with-several-links-nests-no-anchors)
 - [Cancel never restores a region from an innerHTML snapshot: the copy drops every listener on the old nodes; reset the fields in place, or reload](actions.md#cancel-never-restores-a-region-from-an-innerhtml-snapshot-the-copy-drops-every-listener-on-the-old-nodes-reset-the-fields-in-place-or-reload)
+- [A question about an item acts on the item it asked about: take its id before the question, and stop what moves the page while it is open](actions.md#a-question-about-an-item-acts-on-the-item-it-asked-about-take-its-id-before-the-question-and-stop-what-moves-the-page-while-it-is-open)
 - [A slideshow re-arms its timer on every new picture: a repeating timer left running gives the picture after a manual next only the rest of the old tick](actions.md#a-slideshow-re-arms-its-timer-on-every-new-picture-a-repeating-timer-left-running-gives-the-picture-after-a-manual-next-only-the-rest-of-the-old-tick)
 - [Every view of a list takes its ids and order from one query: the address plus the page's scope, a random order pinned by a seed in the address, and the action says what it will play](actions.md#every-view-of-a-list-takes-its-ids-and-order-from-one-query-the-address-plus-the-pages-scope-a-random-order-pinned-by-a-seed-in-the-address-and-the-action-says-what-it-will-play)
 - ["Select all" says whether it means the page or the filter, a whole-filter action confirms with the count, and the server takes the whole list or refuses it](actions.md#select-all-says-whether-it-means-the-page-or-the-filter-a-whole-filter-action-confirms-with-the-count-and-the-server-takes-the-whole-list-or-refuses-it)
@@ -58,6 +60,8 @@ Written by a script from private notes; never edited here.
 ## Input
 
 - [Text another user sends is processed in linear time and tested at the size the server accepts](input.md#text-another-user-sends-is-processed-in-linear-time-and-tested-at-the-size-the-server-accepts)
+- [A tap acts on its click, and a tenth of a second later without one: Chromium sends no click for a tap soon after a swipe](input.md#a-tap-acts-on-its-click-and-a-tenth-of-a-second-later-without-one-chromium-sends-no-click-for-a-tap-soon-after-a-swipe)
+- [Firefox tells a page of no press on a video with the browser's own controls: a hold or a swipe there is made from its touch events and :active](input.md#firefox-tells-a-page-of-no-press-on-a-video-with-the-browsers-own-controls-a-hold-or-a-swipe-there-is-made-from-its-touch-events-and-active)
 
 ## Layout
 
@@ -87,7 +91,6 @@ Written by a script from private notes; never edited here.
 
 ## Media
 
-- [Only the playing video and the next hold a src: every other video with one keeps a connection to the host](media.md#only-the-playing-video-and-the-next-hold-a-src-every-other-video-with-one-keeps-a-connection-to-the-host)
 - [A failed picture hidden with visibility takes no click: hide it with opacity](media.md#a-failed-picture-hidden-with-visibility-takes-no-click-hide-it-with-opacity)
 - [A failed picture's ::before and ::after draw in Firefox only when its alt is not empty](media.md#a-failed-pictures-before-and-after-draw-in-firefox-only-when-its-alt-is-not-empty)
 - [Swap a shown picture only after decode(): then change its layout, scroll and address in one task](media.md#swap-a-shown-picture-only-after-decode-then-change-its-layout-scroll-and-address-in-one-task)
@@ -149,6 +152,7 @@ Written by a script from private notes; never edited here.
 - [A launched Chromium leaves files in TMPDIR after a clean close: give each test's browser a temp folder of its own](tooling.md#a-launched-chromium-leaves-files-in-tmpdir-after-a-clean-close-give-each-tests-browser-a-temp-folder-of-its-own)
 - [A WebDriver element screenshot in Chromium holds only what is inside the viewport: scroll the element into view first, and make the check fail on a partial image](tooling.md#a-webdriver-element-screenshot-in-chromium-holds-only-what-is-inside-the-viewport-scroll-the-element-into-view-first-and-make-the-check-fail-on-a-partial-image)
 - [An option of a closed select is never visible: wait for it attached](tooling.md#an-option-of-a-closed-select-is-never-visible-wait-for-it-attached)
+- [A click on something that cannot be pressed waits the whole timeout: click by position, and never drop a click's error](tooling.md#a-click-on-something-that-cannot-be-pressed-waits-the-whole-timeout-click-by-position-and-never-drop-a-clicks-error)
 - [A poll that evaluates on a page that reloads itself reads "Execution context was destroyed" as not yet](tooling.md#a-poll-that-evaluates-on-a-page-that-reloads-itself-reads-execution-context-was-destroyed-as-not-yet)
 - [A click that makes the page reload or leave is waited for as a navigation: the row in the database is there before the page goes](tooling.md#a-click-that-makes-the-page-reload-or-leave-is-waited-for-as-a-navigation-the-row-in-the-database-is-there-before-the-page-goes)
 - [Firefox's navigation entry ends a streamed page's response at its first byte: time the transfer with a mark at the body's end](tooling.md#firefoxs-navigation-entry-ends-a-streamed-pages-response-at-its-first-byte-time-the-transfer-with-a-mark-at-the-bodys-end)

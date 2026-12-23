@@ -36,7 +36,7 @@ together. A test that asserts the generated markup keeps the bug in: assert what
 
 ## A region a script swaps in comes from the page's own template: one named template renders it in the page and as a fragment, never a copy built in JS
 
-**Applies:** go-template, dom · **Caught by:** a test that renders the page and the fragment and finds the fragment inside the page; a browser test that swaps and looks for each piece · **Recorded cases:** 1
+**Applies:** go-template, dom · **Caught by:** a test that renders the page and the fragment and finds the fragment inside the page; a browser test that swaps and looks for each piece · **Recorded cases:** 2
 
 A page that replaces a region in place (the next video's sidebar, a row after a save) needs that region's
 markup without a reload. Building it in JS from JSON makes a second copy of the template. The copies drift:

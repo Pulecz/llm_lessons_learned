@@ -89,8 +89,10 @@ func Merge(inPaths []string, outPath string) error {
 A DSN that starts with `file:` is a URI, and three bytes of a path mean something else in it:
 go-sqlite3 splits the DSN at the first `?` to read its own parameters, SQLite drops everything
 from a `#` (a fragment), and it decodes `%HH`. So `"file:" + path + "?mode=ro"` opens a
-different file when the path holds one of them, with no error. Write every DSN through one
-helper that escapes the three (`%` first), and test it with a directory named with all three.
+different file when the path holds one of them, with no error. Two slashes at the path's start
+name a host: `//localhost/t/c.db` opens `/t/c.db`. Write every DSN through one helper that
+escapes the three (`%` first) and gives an absolute path an empty host (`file://` before it),
+and test it with a directory named with all three.
 
 ```go
 // BAD: a "#" in path drops the rest of the URI; a "?" splits it in the driver
@@ -108,12 +110,18 @@ import "strings"
 // fragment, which SQLite drops, and "%" an escape, which SQLite decodes.
 var escape = strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace
 
-// URI is the DSN for the file at path, with query ("" for none).
+// URI is the DSN for the file at path, with query ("" for none). An absolute
+// path gets the empty host of "file://", so one that starts with "//" is still
+// a path. filepath.Clean is no cure: it opens another file for "link/../x".
 func URI(path, query string) string {
-	if query == "" {
-		return "file:" + escape(path)
+	uri := "file:" + escape(path)
+	if strings.HasPrefix(path, "/") {
+		uri = "file://" + escape(path)
 	}
-	return "file:" + escape(path) + "?" + query
+	if query == "" {
+		return uri
+	}
+	return uri + "?" + query
 }
 ```
 
@@ -125,15 +133,67 @@ import "testing"
 
 func TestURIEscapesTheURIBytes(t *testing.T) {
 	for _, c := range []struct{ path, query, want string }{
-		{"/a/b.db", "", "file:/a/b.db"},
-		{"/a/b.db", "mode=ro", "file:/a/b.db?mode=ro"},
-		{"/t/x #y ?z %41/c.db", "mode=ro", "file:/t/x %23y %3Fz %2541/c.db?mode=ro"},
+		{"a/b.db", "", "file:a/b.db"},
+		{"/a/b.db", "mode=ro", "file:///a/b.db?mode=ro"},
+		{"/t/x #y ?z %41/c.db", "mode=ro", "file:///t/x %23y %3Fz %2541/c.db?mode=ro"},
+		{"//localhost/t/c.db", "", "file:////localhost/t/c.db"}, // not /t/c.db
 	} {
 		if got := URI(c.path, c.query); got != c.want {
 			t.Errorf("URI(%q, %q) = %q, want %q", c.path, c.query, got, c.want)
 		}
 	}
 }
+```
+
+## Write a pair's anti-join as NOT EXISTS: SQLite answers (a, b) NOT IN (a list) by walking the whole list for each row
+
+**Applies:** go · **Seen on:** github.com/mattn/go-sqlite3 v1.14.52 (SQLite 3.53.4), the sqlite3 module on SQLite 3.55.0 · **Caught by:** timing whole pages on a generated catalog of the real size, with the new table filled first · **Recorded cases:** 1
+
+`x NOT IN (SELECT ...)` and `(a, b) IN (SELECT ...)` are one lookup a row in SQLite. `(a, b) NOT IN (SELECT ...)` is not:
+for a row that is not in the list SQLite must also know that no listed pair holds a NULL that could match, and it finds
+out by reading the list from end to end, NOT NULL columns or not. EXPLAIN QUERY PLAN looks the same as for the quick
+forms (LIST SUBQUERY, a bloom filter), so a plan test says nothing. Write the anti-join of a pair as a correlated NOT
+EXISTS on an index that starts with the pair, and time a new condition with its table full: on an empty one it is free.
+
+```go
+// BAD: for each row that is not in the list, SQLite reads the list to its end
+q := "SELECT f.id FROM file_tags f WHERE (f.file_id, f.tag_id) NOT IN" +
+	" (SELECT b.file_id, b.tag_id FROM bound b)"
+```
+
+```go
+// Package unbound lists the file tags that are about nobody.
+package unbound
+
+// SQL is the file tags without a row in bound, whose key starts with (file_id,
+// tag_id): one probe a row. As a row-value NOT IN it would read the whole of
+// bound for each.
+const SQL = "SELECT f.id FROM file_tags f WHERE NOT EXISTS" +
+	" (SELECT 1 FROM bound b WHERE b.file_id = f.file_id AND b.tag_id = f.tag_id)"
+```
+
+## Put a plus before a column that only filters: SQLite takes a sparse index on it and walks every row that has a value
+
+**Applies:** go · **Seen on:** github.com/mattn/go-sqlite3 v1.14.52 (SQLite 3.53.4), the sqlite3 module on SQLite 3.55.0 · **Caught by:** a golden file of every statement's EXPLAIN QUERY PLAN, read when a new statement joined it · **Recorded cases:** 1
+
+`WHERE parent_id = ? AND noted_at IS NOT NULL` means "this parent's rows that have a date". With an index on `noted_at` SQLite
+may start there and walk every dated row of the table for one parent, though the key starts with `parent_id`. It is free while
+no row has a date, which is how a new column begins, and grows with every row that gets one; its statistics (ANALYZE) were
+taken when the column was empty, so they do not help. A unary plus (`+noted_at IS NOT NULL`) makes the term a filter that no
+index can serve. Read the plan of a statement over a column that starts out empty, and time it with the column filled.
+
+```go
+// BAD: with an index on noted_at this walks every dated row of the table
+q := "SELECT t.name FROM links t WHERE t.parent_id = ? AND t.noted_at IS NOT NULL"
+```
+
+```go
+// Package dated lists the dated links of one parent.
+package dated
+
+// SQL reads the parent's own rows by the key on parent_id; the plus keeps
+// SQLite off the index on noted_at, which has the whole table's dates.
+const SQL = "SELECT t.name FROM links t WHERE t.parent_id = ? AND +t.noted_at IS NOT NULL"
 ```
 
 ## Write UNION ALL inside an IN list: since SQLite 3.53 a UNION sorts and merges its arms
@@ -612,6 +672,8 @@ on the key and the tie-break runs against the order the rows are read in (the hi
 from the lowest), every new row beats the worst one held: every row's select list is computed and thrown away. Sort
 the ids alone in a subquery, then join the page's rows and order those again: the key is asked again for the page's
 rows only. A test table with distinct keys never shows it; time the page on data with the ties the real data has.
+The parts of such a statement are the program's own constants: a request names a sort key, and a switch picks its
+ORDER BY.
 
 ```go
 // BAD: with the key tied, every row's columns are computed while it sorts
@@ -624,11 +686,27 @@ package idsfirst
 
 import "fmt"
 
+// sqlText goes into a statement as it is. Another package can pass only a
+// constant for it: a string variable, a request's text, does not compile.
+type sqlText string
+
+// Order is the ORDER BY of a sort key that a request named.
+func Order(key string) (sqlText, error) {
+	switch key {
+	case "newest":
+		return "t.id DESC", nil
+	case "value":
+		return "COALESCE(t.v, -1) DESC, t.id DESC", nil
+	}
+	return "", fmt.Errorf("no sort key %q", key)
+}
+
 // PageSQL is the page's statement: the ids sorted alone in a subquery, then
 // the page's rows joined and ordered again, so cols is computed for the
 // page's rows only. cols, where and order name the table's columns through t;
-// the statement takes the limit and the offset.
-func PageSQL(cols, table, where, order string) string {
+// a value in where is a "?". The statement takes where's values, the limit and
+// the offset.
+func PageSQL(cols, table, where, order sqlText) string {
 	inner := fmt.Sprintf("SELECT t.id AS pid FROM %s t WHERE %s ORDER BY %s LIMIT ? OFFSET ?", table, where, order)
 	return fmt.Sprintf("SELECT %s FROM (%s) pg CROSS JOIN %s t ON t.id = pg.pid ORDER BY %s", cols, inner, table, order)
 }
@@ -697,9 +775,15 @@ func TestPageSQLKeepsTheOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cols := "t.id, (SELECT COUNT(*) FROM items x WHERE x.v = t.v)"
-	order := "COALESCE(t.v, -1) DESC, t.id DESC"
-	single := "SELECT " + cols + " FROM items t WHERE 1=1 ORDER BY " + order + " LIMIT ? OFFSET ?"
+	if _, err := Order("t.id; DROP TABLE items"); err == nil {
+		t.Error("a request's text was taken as a sort key")
+	}
+	order, err := Order("value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const cols = "t.id, (SELECT COUNT(*) FROM items x WHERE x.v = t.v)"
+	single := "SELECT " + cols + " FROM items t WHERE 1=1 ORDER BY " + string(order) + " LIMIT ? OFFSET ?"
 	for offset := 0; offset < 200; offset += 7 {
 		want := page(t, db, single, 10, offset)
 		got := page(t, db, PageSQL(cols, "items", "1=1", order), 10, offset)
@@ -886,7 +970,8 @@ import (
 	"strings"
 )
 
-// Columns an import writes; the key is id.
+// Columns an import writes; the key is id. They go into the statement as they
+// are: names written here, never an import file's header.
 var Columns = []string{"name", "country", "details"}
 
 // UpsertSQL is the statement for one row: on a new id it inserts; on an
@@ -1318,6 +1403,97 @@ func TestThreeFilesShare(t *testing.T) {
 	}
 	if n != 3 {
 		t.Errorf("tag 8 is on %d files, want all three", n)
+	}
+}
+```
+
+## Count from the index alone: ask the column it lacks as a list of the ids that are out
+
+**Applies:** go · **Seen on:** github.com/mattn/go-sqlite3 v1.14.52 (SQLite 3.53.4) · **Caught by:** a timing with the database dropped from the page cache; a plan test that wants `COVERING INDEX` in every line · **Recorded cases:** 1
+
+A count over an index is fast until its WHERE names a column that the index does not hold. Then SQLite reads the row of
+every entry, in the index's order, so one random read per row: nothing on a warm cache, seconds on a cold disk. Where few
+rows are out, turn the clause round: `id NOT IN (SELECT id FROM ... WHERE kind <> wanted)` is one short list from the other
+column's index, and the count never opens a row. `<>` does not use an index, `< x OR > x` does. The column has to be NOT
+NULL: a row with NULL in it is in neither list, so it would be counted.
+
+```go
+// BAD: ratings_by_stars has no kind, so the row of every rated file is read
+q := "SELECT r.stars, COUNT(*) FROM ratings r JOIN media m ON m.id = r.media_id WHERE m.kind = 'picture' GROUP BY r.stars"
+```
+
+```go
+// Package stars counts pictures by their stars.
+package stars
+
+// CountSQL reads two indexes and no row of media: the rated files by stars,
+// less the ids of every other kind.
+const CountSQL = "SELECT stars, COUNT(*) FROM ratings INDEXED BY ratings_by_stars WHERE media_id NOT IN" +
+	" (SELECT id FROM media INDEXED BY media_by_kind WHERE kind < 'picture' OR kind > 'picture') GROUP BY stars"
+```
+
+```go
+// file: stars_test.go
+package stars
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+	"testing"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+func TestCountReadsNoRow(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+	for _, q := range []string{
+		"CREATE TABLE media(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, path TEXT)",
+		"CREATE INDEX media_by_kind ON media(kind)",
+		"CREATE TABLE ratings(media_id INTEGER, stars INTEGER)",
+		"CREATE INDEX ratings_by_stars ON ratings(stars, media_id)",
+		"INSERT INTO media VALUES(1, 'picture', 'a'), (2, 'video', 'b'), (3, 'picture', 'c'), (4, 'audio', 'd')",
+		"INSERT INTO ratings VALUES(1, 5), (2, 5), (3, 4), (4, 1)",
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(q string, n int) string {
+		t.Helper()
+		rows, err := db.Query(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		var out []string
+		for rows.Next() {
+			v := make([]any, n)
+			for i := range v {
+				v[i] = new(sql.NullString)
+			}
+			if err := rows.Scan(v...); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, fmt.Sprint(v[n-2].(*sql.NullString).String, "=", v[n-1].(*sql.NullString).String))
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(out, "\n")
+	}
+	if got := read(CountSQL, 2); got != "4=1\n5=1" {
+		t.Errorf("counted %q", got)
+	}
+	for _, line := range strings.Split(read("EXPLAIN QUERY PLAN "+CountSQL, 4), "\n") {
+		if (strings.Contains(line, "SCAN") || strings.Contains(line, "SEARCH")) && !strings.Contains(line, "COVERING INDEX") {
+			t.Errorf("a row is read: %s", line)
+		}
 	}
 }
 ```

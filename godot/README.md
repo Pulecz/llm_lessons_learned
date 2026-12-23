@@ -1,4 +1,4 @@
-# Godot: 32 lessons
+# Godot: 34 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -24,6 +24,8 @@ Written by a script from private notes; never edited here.
 - [Keep the Resource behind a RenderingServer RID alive while an instance uses it](rendering.md#keep-the-resource-behind-a-renderingserver-rid-alive-while-an-instance-uses-it)
 - [Draw at the project's size when writing a movie: the writer stretches the window's picture without a word](rendering.md#draw-at-the-projects-size-when-writing-a-movie-the-writer-stretches-the-windows-picture-without-a-word)
 - [After hiding a SubViewportContainer, set its SubViewport's update mode again: hiding disables it](rendering.md#after-hiding-a-subviewportcontainer-set-its-subviewports-update-mode-again-hiding-disables-it)
+- [With an off-centre camera, compute the pick ray yourself: project_ray_normal leaves the frustum offset out](rendering.md#with-an-off-centre-camera-compute-the-pick-ray-yourself-project_ray_normal-leaves-the-frustum-offset-out)
+- [Draw many short effects from one MultiMesh with birth times, not from a node each](rendering.md#draw-many-short-effects-from-one-multimesh-with-birth-times-not-from-a-node-each)
 
 ## Skeletons
 

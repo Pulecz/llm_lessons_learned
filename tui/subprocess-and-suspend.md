@@ -7,8 +7,15 @@
 A subprocess started with piped stdout and stderr has no terminal to ask on. Find every
 step that can prompt (sudo inside makepkg, a gpg pinentry, an ssh passphrase), do those
 steps at one point with the TUI suspended and stdio inherited, and run everything after
-it without privilege, on pipes. Keep credentials alive in the background if the run is
-long, and stop on the first refresh that fails.
+it without privilege, on pipes. Pipes do not take sudo's ticket away: it belongs to the
+terminal and the session, so a build script started there can become root with `sudo -n`.
+End the ticket with `sudo -k` before anything you do not trust starts. If a later step
+needs it, start every such child in a session of its own (`setsid`,
+`start_new_session=True`) and write its teardown: there it has no terminal and the ticket
+does not match, unless sudoers sets `timestamp_type=global`. Only then keep the ticket
+alive in the background, with `sudo -n -v`, and stop on the first refresh that fails.
+Check it from inside the child: `sudo -n true` must fail. Neither way is a sandbox; the
+child still runs as the user.
 
 ## Isolation needs its teardown in the same change
 
@@ -122,7 +129,12 @@ sh -c 'f=$1; shift; od -c -- "$f" | "$@"' sh /etc/os-release head -n 3
 Where a file cannot be avoided (several outputs paged as one list), it outlives the app
 whenever the app dies while the pager runs: its terminal closed sends `SIGHUP`, the
 default action ends the process, and no `Drop` or exit handler runs. Sweep such folders
-at the next start, not only at exit.
+at the next start, not only at exit, and only those of a dead run. Each run makes its
+folder with `mkdtemp` and holds a `flock` on the open folder, on a descriptor the pager
+inherits. The sweep removes a folder only when it is one (`O_DIRECTORY | O_NOFOLLOW`), its
+owner is the user, and a non-blocking `flock` on it succeeds; the name proves nothing, not
+even with a pid in it, since pids come round again. A sweep can come between the making
+and the lock, so a run that then finds its folder gone makes another.
 
 To test it, make the pager a script that counts the app's temp files while it runs and
 writes the count where the test reads it; run the test on the old code first. A big

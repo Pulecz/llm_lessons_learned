@@ -271,6 +271,9 @@ export function onApply(flushes: Array<() => void>, post: () => void): void {
 A field reads back only what it can show. A date input given `2026`, `2026-8-5` or `2026-02-30` has `value`
 `""`. A Save that posts every field of the form posts that empty value too, and the stored date is gone though the person only changed the title.
 Snapshot each field's `value` when editing starts and post only the fields whose value differs at Save.
+A check box and a radio button keep the same `value` whether ticked or not, so read `checked` there, and every picked option
+of a select. A cleared box sends nothing in a form's own post: send its name with an empty value, and have the
+server read that as cleared.
 Compare with that snapshot, not with the value attribute: the attribute still holds `2026`, so the untouched
 date would count as changed.
 
@@ -280,27 +283,46 @@ await fetch(form.action, { method: "POST", body: new FormData(form) });
 ```
 
 ```ts
-// Save posts only the fields the person changed. The snapshot is each field's value when editing
+// Save posts only the fields the person changed. The snapshot is what each name holds when editing
 // starts, as the browser reads it: a stored value the field cannot show reads "" then and at Save.
-type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
-function fields(form: HTMLFormElement): Field[] {
-  return [...form.elements].filter((el): el is Field =>
-    (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ||
-      el instanceof HTMLSelectElement) && el.name !== ""
-  );
+/** What a field holds: a box or a radio only when ticked, a select every picked option. */
+function picked(el: Element): string[] {
+  if (el instanceof HTMLSelectElement) return [...el.selectedOptions].map((o) => o.value);
+  if (el instanceof HTMLTextAreaElement) return [el.value];
+  if (!(el instanceof HTMLInputElement) || el.type === "file") return []; // a file has its own upload
+  return /^(checkbox|radio)$/.test(el.type) && !el.checked ? [] : [el.value];
 }
 
-export function startEdit(form: HTMLFormElement): Map<string, string> {
-  return new Map(fields(form).map((el) => [el.name, el.value]));
-}
-
-export function changedFields(form: HTMLFormElement, start: Map<string, string>): FormData {
-  const out = new FormData();
-  for (const el of fields(form)) {
-    if (el.value !== start.get(el.name)) out.set(el.name, el.value);
+/** Each name's values; a radio group, or the boxes of one name, is one list. */
+export function startEdit(form: HTMLFormElement): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const el of form.elements) {
+    const name = el.getAttribute("name");
+    if (name) out.set(name, [...(out.get(name) ?? []), ...picked(el)]);
   }
   return out;
+}
+
+export function changedFields(form: HTMLFormElement, start: Map<string, string[]>): FormData {
+  const out = new FormData();
+  for (const [name, now] of startEdit(form)) {
+    if (JSON.stringify(now) === JSON.stringify(start.get(name))) continue;
+    for (const v of now.length ? now : [""]) out.append(name, v); // nothing picked: "" says cleared
+  }
+  return out;
+}
+
+/** In the browser test: clearing the box posts the box alone, not the date, not the radio group. */
+export function checkChangedFields(): void {
+  const form = document.createElement("form");
+  form.innerHTML = `<input name="title" value="a"><input type="date" name="date" value="2026">
+    <input type="checkbox" name="sealed" value="1" checked>
+    <input type="radio" name="kind" value="film"><input type="radio" name="kind" value="clip" checked>`;
+  const start = startEdit(form);
+  form.querySelector<HTMLInputElement>("[name=sealed]")!.checked = false;
+  const sent = JSON.stringify([...changedFields(form, start)]);
+  if (sent !== '[["sealed",""]]') throw new Error(`posted ${sent}`);
 }
 ```
 
@@ -332,8 +354,9 @@ export function readWord(word: string): Read {
   const w = /^[^:]+:[^:]+:$/.test(word) ? word.slice(0, -1) : word;
   const i = w.indexOf(":");
   const key = w.slice(0, i), value = w.slice(i + 1);
-  if (i < 0 || !(key in TOKENS)) return { text: word };
-  if (!(value in TOKENS[key])) {
+  // Object.hasOwn, not "in": every object inherits a "constructor", and "in" takes it for a token.
+  if (i < 0 || !Object.hasOwn(TOKENS, key)) return { text: word };
+  if (!Object.hasOwn(TOKENS[key], value)) {
     // Said beside the result count; the token filters nothing.
     return { error: `not understood: ${w} - ${key}: takes ${Object.keys(TOKENS[key]).join(", ")}` };
   }
@@ -342,5 +365,11 @@ export function readWord(word: string): Read {
 
 export function helpItems(): string[] {
   return Object.entries(TOKENS).flatMap(([k, vs]) => Object.entries(vs).map(([v, what]) => `${k}:${v} - ${what}`));
+}
+
+/** For the test: a word every object inherits is no key and no value. */
+export function checkInherited(): void {
+  if (!("text" in readWord("constructor:name"))) throw new Error("constructor: read as a key");
+  if (!("error" in readWord("opt:constructor"))) throw new Error("opt:constructor read as a value");
 }
 ```

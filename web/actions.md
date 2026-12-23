@@ -173,11 +173,16 @@ came from, carrying what it needs to stand where the person was (the search word
 form's box, the box opened if it folds), and show the note in the place the house style gives errors, beside what
 caused it. The note is a fixed sentence picked by a short code in the address (`?err=read`), never the error's text
 carried in the address: a page that prints the address's text prints what a stranger's link puts there. The error
-itself goes to the server's log. Keep the plain error answer for what only a crafted request can reach. What was
-typed comes back too: each field the person changed rides in the address and fills the form again (a check box only
-when it changed against what the page showed, or its off state is lost), and another row the refusal clashes with
-is linked by its id, labelled from the database, never from the address. A test that follows the redirect by hand
-cuts the `#anchor` off first: a browser never sends it, and a server handed it reads it into the last value.
+itself goes to the server's log. Keep the plain error answer for what only a crafted request can reach.
+
+What was typed comes back too, but not all of it by the address, which stays in the browser's history and in
+server logs. The code names the fields that may ride there: short ones anyone may read (a name, a date, a search word;
+a check box only when it changed against what the page showed, or its off state is lost). Long or private text waits
+in the server's session and is dropped once shown. A password, a key or a token never comes back: its field is empty
+again, and the note says so. Another row the refusal clashes with is linked by its id, labelled from the database,
+never from the address. A test posts a refused form with every field filled and finds only the named ones in the
+redirect's address. A test that follows the redirect by hand cuts the `#anchor` off first: a browser never sends
+it, and a server handed it reads it into the last value.
 
 ## A count shown beside a list is the list's own count: build it from the list's filter, never a second query
 
@@ -217,7 +222,7 @@ suggestions) is the person's choice, off until they turn it on.
 
 ## Back closes the top window: one history entry per window opened, never history.back() from the window's own close
 
-**Applies:** dom, firefox, chromium · **Seen on:** a probe here on Firefox 161.0 and Chromium 158.0.8127.88 · **Caught by:** a browser test that opens each kind of window and presses Back · **Recorded cases:** 2
+**Applies:** dom, firefox, chromium · **Seen on:** a probe here on Firefox 161.0 and Chromium 158.0.8127.88 · **Caught by:** a browser test that opens each kind of window and presses Back · **Recorded cases:** 3
 
 A person presses Back to close the lightbox or dialog in front of them. Without an entry of its own the
 window is not in the history, so Back leaves the page, and the scroll and the selection go with it. Push
@@ -283,6 +288,34 @@ out.addEventListener("click", (e) => {
   e.preventDefault();
   location.replace(out.href);
 });
+```
+
+## One module in several bundles is several modules: what belongs to the page is kept on window, and only the first copy listens
+
+**Applies:** dom, deno · **Caught by:** a browser test that reloads the page before it presses Back · **Recorded cases:** 1
+
+A page made of small scripts, each bundled by itself, holds one copy of a shared module per bundle, and each copy has
+its own variables. For a helper that is only weight. For a module that counts something the page has one of (its
+history, its open windows, its one player) every copy keeps a count, hears the same event and acts on it. While only
+one copy was used the others stand at zero and do nothing, so it works; after a reload each reads the same start
+from the page and all act. Keep such state on `window`, made by the copy that comes first, and let that copy alone
+add the listeners.
+
+```ts
+// BAD: each bundle's copy has its own depth and its own listener
+let depth = Number(history.state?.overlay ?? 0);
+addEventListener("popstate", () => leave(depth));
+```
+
+```ts
+interface Windows {
+  depth: number;
+}
+// The page's one count, whichever bundle's copy of this module comes first.
+const page = globalThis as { myWindows?: Windows };
+const first = !page.myWindows;
+const windows = page.myWindows ??= { depth: Number((history.state as { overlay?: number } | null)?.overlay ?? 0) };
+if (first) addEventListener("popstate", () => console.log("one copy hears it, at depth", windows.depth));
 ```
 
 ## A region swapped in by a script brings its own target: move the box's attributes with the content, and abort the last start's listeners
@@ -531,6 +564,47 @@ export function cancelEdit(form: HTMLFormElement): void {
 }
 ```
 
+## A question about an item acts on the item it asked about: take its id before the question, and stop what moves the page while it is open
+
+**Applies:** dom · **Caught by:** a session reading the code · **Recorded cases:** 1
+
+`await confirmDelete()` is a gap in time. Whatever the page shows as "the current one" can be another item when the
+answer comes: a slideshow's timer fired, a video ended, an arrow key went through to the page behind the question.
+A handler that reads the current item again after the `await` then deletes a file nobody was asked about. The
+browser's own `confirm()` never had this gap, because it stops the page's timers; a dialog of the page's own does
+not, so the bug comes in on the day `confirm()` is replaced.
+
+Take the id into a `const` before the question and use only that afterwards, also to find the item in the list again
+(by its id, not by the old index). Hold everything that moves the page on its own while the question is open, so the
+person sees the item the question names, and let it go on after "cancel".
+
+```ts
+// BAD: shown is read again after the question
+async function reject() {
+  if (!(await ask("Delete this file?"))) return;
+  await fetch(`/api/media/${shown.id}/reject`, { method: "POST" });
+}
+```
+
+```ts
+interface Walk {
+  shown: number;
+  ids: number[];
+  hold(): void; // the timer, a playing video
+  goOn(): void;
+}
+
+/** Asks about the item in view and deletes that one, whatever is in view by then. */
+export async function rejectShown(w: Walk, ask: (q: string) => Promise<boolean>): Promise<void> {
+  const id = w.shown;
+  w.hold();
+  if (!(await ask("Delete this file?"))) return w.goOn();
+  const r = await fetch(`/api/media/${id}/reject`, { method: "POST" });
+  if (r.ok) w.ids.splice(w.ids.indexOf(id), 1);
+  w.goOn();
+}
+```
+
 ## A slideshow re-arms its timer on every new picture: a repeating timer left running gives the picture after a manual next only the rest of the old tick
 
 **Applies:** dom · **Caught by:** a browser test that presses next late in a tick and measures how long the next picture stays · **Recorded cases:** 1
@@ -619,7 +693,12 @@ A grid that pages shows 128 items of a filter that matches thousands. "Select al
 bulk edit or a delete reach one page while the person meant the filter; one that takes the filter must say
 so and confirm with the count. Behind it, the server's id parser has a limit of its own. When it stops at
 its limit and goes on with what it read, the action reaches part of the selection and reports success. Keep
-one limit for the page and the server, and refuse a longer list with the count instead of cutting it.
+one limit for the page and the server, and refuse a longer list with the count instead of cutting it. Bound the
+body too, and count the commas before the split: the split alone makes a 16-byte string of each comma.
+
+**Check here (2026-12-24, Go 1.27):** a body of 10 MB of commas. Split before the count, the list was refused only after
+168 MB were allocated; the test below passes with the count first. A full selection of 50,000 ids of 20
+characters is a body of 1.15 MB and is still taken.
 
 ```go
 // BAD: past the cap the rest is dropped and the action reports success
@@ -632,12 +711,24 @@ if len(out) >= 5000 {
 // SelectionMax is the one limit: the page's "select all matching" reads it, and so does the server.
 const SelectionMax = 50000
 
+// selectionBytes holds that many ids in a posted form: 20 characters each, and the comma as %2C.
+const selectionBytes = SelectionMax*23 + 64<<10
+
+// selection reads the ids a form posted; a body past the bound is refused, never held whole.
+func selection(w http.ResponseWriter, r *http.Request) ([]int64, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, selectionBytes)
+	if err := r.ParseForm(); err != nil {
+		return nil, fmt.Errorf("the selection was not read: %w", err)
+	}
+	return parseIDs(r.PostForm.Get("ids"))
+}
+
 // parseIDs takes the whole list or refuses it with the count; it never acts on the first part.
 func parseIDs(csv string) ([]int64, error) {
-	parts := strings.Split(csv, ",")
-	if len(parts) > SelectionMax {
-		return nil, fmt.Errorf("%d ids selected, at most %d", len(parts), SelectionMax)
+	if n := strings.Count(csv, ",") + 1; n > SelectionMax { // counted before the split allocates
+		return nil, fmt.Errorf("%d ids selected, at most %d", n, SelectionMax)
 	}
+	parts := strings.Split(csv, ",")
 	out := make([]int64, 0, len(parts))
 	for _, p := range parts {
 		id, err := strconv.ParseInt(strings.TrimSpace(p), 10, 64)
@@ -647,6 +738,26 @@ func parseIDs(csv string) ([]int64, error) {
 		out = append(out, id)
 	}
 	return out, nil
+}
+```
+
+```go
+// 10 MB of commas: as much as Go's ParseForm reads of a body nothing else bounds.
+func TestALongListIsRefusedBeforeTheSplit(t *testing.T) {
+	commas := strings.Repeat(",", 10<<20)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := parseIDs(commas)
+	runtime.ReadMemStats(&after)
+	if took := after.TotalAlloc - before.TotalAlloc; err == nil || took > 1<<20 {
+		t.Fatalf("err %v, %d bytes taken for a list of %d", err, took, len(commas))
+	}
+	r := httptest.NewRequest("POST", "/", strings.NewReader("ids="+commas[:2<<20]))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	var past *http.MaxBytesError
+	if _, err := selection(httptest.NewRecorder(), r); !errors.As(err, &past) {
+		t.Fatalf("a body past the bound: err %v", err)
+	}
 }
 ```
 

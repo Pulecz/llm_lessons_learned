@@ -222,22 +222,35 @@ func _widgets(node: Node, found: Array) -> Array:
 
 ## Fail a Godot gate on any ERROR line it does not expect: the engine logs a failed call and runs on
 
-**Applies:** godot · **Seen on:** Godot 4.7.2, 4.8 · **Recorded cases:** 2
+**Applies:** godot · **Seen on:** Godot 4.7.2, 4.8 · **Recorded cases:** 3
 
 Most engine-side failures (`add_child` refused, a resource that would not load, an extension
 binding clash) print `ERROR:` and return; the scene keeps running without the node or the
 data, and a gate that checks only its own assertions and the exit code passes. Capture the
-run's output, and fail when it holds an `ERROR:` or `SCRIPT ERROR:` line that is not on a short
-list of expected ones, each listed with the reason it is expected.
+run's output, and fail when it holds an `ERROR:`, `SCRIPT ERROR:` or `SHADER ERROR:` that is not on
+a short list of expected ones, each listed with the reason it is expected. Look for it anywhere in
+the line, not only at its start: after `printraw("loading")` the engine writes `loadingERROR:`. The
+block skips it only after a capital and an underscore, as in a project's own `NO_ERROR:`, so never
+leave unfinished output that ends in those two. Drop the list's blank lines before `grep -f` reads
+it: an empty pattern matches every line, so one blank line excuses every error; and give each `grep`
+`-a`, or one NUL byte in the log hides every error.
 
 ```bash
 # Run a gate, keep its log, fail on an engine error the gate does not expect.
 # tests/expected-errors.txt holds one fixed string per line, each with its reason in a comment above it.
+# Blank lines and comments in it are skipped. An error can follow unfinished output on its line; NO_ERROR:
+# is the project's own word. LC_ALL=C: without it a broken UTF-8 byte right before an error hides it.
+unexpected() { LC_ALL=C grep -aE '(^_?|[^_]|[^A-Z]_)ERROR:' | grep -avF -f <(grep -avE '^[[:space:]]*(#|$)' "$1"); }
+# The filter's own check: a list with blank lines, two errors to show, two lines of the project's to skip.
+[ "$(printf 'ERROR: a\nloading\377ERROR: b\nNO_ERROR: c\n0 ERRORS\n' | unexpected <(printf '# why\n\n \n'))" \
+    = $'ERROR: a\nloading\377ERROR: b' ] \
+    || { echo "gate: the filter hides an error or reports the project's own words" >&2; exit 1; }
+
 log=$(mktemp)
 status=0
 godot --headless --path . --scene res://tests/gate.tscn -- --auto > "$log" 2>&1 || status=$?
 cat "$log"
-if grep -E '^(ERROR|SCRIPT ERROR):' "$log" | grep -vF -f <(grep -v '^#' tests/expected-errors.txt); then
+if unexpected tests/expected-errors.txt < "$log"; then
     echo "gate: unexpected engine error (above)" >&2
     exit 1
 fi

@@ -223,7 +223,7 @@ supplies.
 
 ## Flaky under load: oversubscribe to reproduce, wait for your own listener
 
-**Applies:** general · **Recorded cases:** 17
+**Applies:** general · **Recorded cases:** 18
 
 A test that failed once and passes on every rerun is not a fluke: rerun it
 oversubscribed (more copies at once than the machine has threads) until it
@@ -318,7 +318,8 @@ A test that reads a file of the repo (a doc page, a fixture) reads only what the
 carries: a tarball built from a list of paths must name it, or the test fails in `check()` alone.
 The build folder is also deeper: `dist/src/<name>-<version>/target/tmp/<test>/` leaves no room for a unix socket,
 whose path holds 107 bytes, and pushes the words a terminal test looks for over the edge of a narrow screen. Sockets go into
-a short folder of their own (`std::env::temp_dir()` with the pid), and the gate builds the package once per packaging change.
+a short folder of their own (a random name below `std::env::temp_dir()`, made with mode 0700), and the gate builds the
+package once per packaging change.
 
 ```rust
 // BAD: release + test turns on both blocks
@@ -442,23 +443,37 @@ fn main() {
 
 An app that keeps a private folder under `$XDG_RUNTIME_DIR` or `/tmp` and sweeps it at exit
 gets no sweep in its tests: the harness never runs the app's `main`. Each test removes its
-own file, but the folder (named by pid) stays, one per test process, in the user's real
+own file, but the folder stays, one per test process, in the user's real
 runtime directory. A `remove_dir` at the end of each test races the other tests of the same
 process. Register the app's sweep with `atexit` once, in the test build only, inside the
-function that names the folder: it runs after the harness's last test.
+function that makes the folder: it runs after the harness's last test.
 
 ```rust
-use std::path::PathBuf;
+use std::hash::{BuildHasher, RandomState};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
-/// The app's private temp folder; `main` sweeps it at exit.
-pub fn temp_root() -> PathBuf {
-    #[cfg(test)]
-    sweep_at_exit();
-    std::env::temp_dir().join(format!("app-{}", std::process::id()))
+static TEMP_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// The app's private temp folder, made at the first call; `main` sweeps it at exit. A random
+/// name, open to this user only: `create` fails on a name that exists, so a folder another user
+/// made first is never taken.
+pub fn temp_root() -> &'static Path {
+    TEMP_ROOT.get_or_init(|| {
+        #[cfg(test)]
+        sweep_at_exit();
+        let root = std::env::temp_dir().join(format!("app-{:x}", RandomState::new().hash_one(0)));
+        std::fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        root
+    })
 }
 
 pub fn sweep_temp_root() {
-    match std::fs::remove_dir_all(temp_root()) {
+    let Some(root) = TEMP_ROOT.get() else {
+        return; // never made
+    };
+    match std::fs::remove_dir_all(root) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => eprintln!("temp sweep: {e}"),
         _ => {}
     }
@@ -467,18 +482,15 @@ pub fn sweep_temp_root() {
 /// The test binary sweeps the folder when it exits, as `main` does.
 #[cfg(test)]
 fn sweep_at_exit() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        extern "C" fn sweep() {
-            sweep_temp_root();
-        }
-        // SAFETY: registers a plain `extern "C" fn` that captures nothing.
-        unsafe { libc::atexit(sweep) };
-    });
+    extern "C" fn sweep() {
+        sweep_temp_root();
+    }
+    // SAFETY: registers a plain `extern "C" fn` that captures nothing.
+    unsafe { libc::atexit(sweep) };
 }
 
 fn main() {
-    std::fs::create_dir_all(temp_root()).unwrap();
+    std::fs::write(temp_root().join("x"), b"x").unwrap();
     sweep_temp_root();
 }
 
@@ -486,8 +498,9 @@ fn main() {
 mod tests {
     #[test]
     fn a_test_writes_a_temp_file() {
+        use std::os::unix::fs::PermissionsExt;
         let root = super::temp_root();
-        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(root.metadata().unwrap().permissions().mode() & 0o777, 0o700);
         let f = root.join("x");
         std::fs::write(&f, b"x").unwrap();
         std::fs::remove_file(&f).unwrap();
@@ -643,6 +656,17 @@ fn a_seed_keeps_its_magic_and_noise_gets_it() {
     assert_eq!(&*with_magic(png, b"xy"), b"\x89PNG\r\n\x1a\nxy");
 }
 ```
+
+## A fuzz crate outside the workspace rots after a rename: the normal lint runs `cargo check` on it
+
+**Applies:** rust · **Caught by:** `cargo check --manifest-path fuzz/Cargo.toml --bins --locked` · **Recorded cases:** 1
+
+`cargo fuzz init` makes a crate that is not a member of the workspace, so `cargo test
+--workspace`, `cargo clippy --workspace` and the release build never compile it. A function its
+targets call is renamed, everything stays green, and the targets are dead until somebody fuzzes
+again, which is before a release or after a report: the worst moment to find out. Put the check
+above into the recipe that lints every commit. It needs no nightly and no sanitizer, and takes
+seconds, because the dependencies are built once.
 
 ## A boundary test that scans paths misses a glob import: count `use super::*` as reaching everything
 
@@ -885,8 +909,10 @@ fn fake_bin(path: &Path, script: &str) {
 
 #[test]
 fn runs_a_fake_tool() {
-    let dir = std::env::temp_dir().join(format!("fake-bin-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    use std::hash::{BuildHasher, RandomState};
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("fake-bin-{:x}", RandomState::new().hash_one(0)));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let tool = dir.join("tool");
     fake_bin(&tool, "#!/bin/sh\necho hi\n");
     let out = Command::new(&tool).output().unwrap();
@@ -1147,6 +1173,8 @@ fn samples() -> &'static Path {
 
 ```rust
 use std::fs;
+use std::hash::{BuildHasher, RandomState};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 
@@ -1155,8 +1183,8 @@ struct TestDir(PathBuf);
 
 impl TestDir {
     fn new(name: &str) -> TestDir {
-        let path = std::env::temp_dir().join(format!("lesson-{name}-{}", std::process::id()));
-        fs::create_dir_all(&path).unwrap();
+        let path = std::env::temp_dir().join(format!("{name}-{:x}", RandomState::new().hash_one(0)));
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
         TestDir(path)
     }
 
@@ -1191,6 +1219,76 @@ fn the_samples_go_with_their_test() {
         dir.0.clone()
     };
     assert!(!kept.exists());
+}
+```
+
+## A test folder holding an overlay's work folder needs its own removal: `tempfile` drops the error, and `ls` hides its folders
+
+**Applies:** rust, Linux · **Caught by:** none (`ls -a` of `/tmp`, by chance) · **Recorded cases:** 1
+
+overlayfs leaves `work/work` of mode 000 in the work folder of every overlay it mounts, and a
+user's bwrap overlay leaves it owned by that user. `tempfile::TempDir`'s drop cannot enter it,
+and drops the error: the folder stays, nothing fails. A leftover count taken with `ls` does not
+see it either: `tempfile` names its folders `.tmpXXXXXX`, and `ls` hides dot names. A test whose
+folder ever holds an overlay's work folder gets a folder type whose drop makes every folder writable, removes the whole, and
+fails the test when the removal still fails (outside a panic, so a failing test reports its
+own error). Count leftovers with `ls -A`.
+
+```rust
+use std::fs;
+use std::hash::{BuildHasher, RandomState};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+/// A test folder whose drop removes it even when a folder inside has mode 000 (an overlay's
+/// `work/work`), and fails the test when the removal still fails.
+pub struct TestDir(PathBuf);
+
+impl TestDir {
+    pub fn new(name: &str) -> TestDir {
+        let path = std::env::temp_dir().join(format!(".{name}-{:x}", RandomState::new().hash_one(0)));
+        fs::DirBuilder::new().mode(0o700).create(&path).expect("a test folder");
+        TestDir(path)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let mut pending = vec![self.0.clone()];
+        while let Some(folder) = pending.pop() {
+            if let Err(e) = fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)) {
+                eprintln!("{}: {e}", folder.display());
+            }
+            let Ok(listing) = fs::read_dir(&folder) else {
+                continue;
+            };
+            for entry in listing.flatten() {
+                // file_type does not follow links: a link to a folder is removed, not entered.
+                if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    pending.push(entry.path());
+                }
+            }
+        }
+        let removed = fs::remove_dir_all(&self.0);
+        if !std::thread::panicking() {
+            removed.unwrap_or_else(|e| panic!("removing {}: {e}", self.0.display()));
+        }
+    }
+}
+
+#[test]
+fn a_folder_of_mode_000_is_removed() {
+    let dir = TestDir::new("lesson-overlay-work");
+    let root = dir.path().to_path_buf();
+    let locked = root.join("work/work");
+    fs::create_dir_all(locked.join("inner")).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    drop(dir);
+    assert!(!root.exists(), "{} is left", root.display());
 }
 ```
 
@@ -1251,8 +1349,10 @@ impl Drop for World {
 #[test]
 fn a_fake_no_reaper_holds_ends_with_its_world() {
     use std::time::{Duration, Instant};
-    let dir = std::env::temp_dir().join(format!("world-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    use std::hash::{BuildHasher, RandomState};
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("world-{:x}", RandomState::new().hash_one(0)));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let world = World(dir.clone());
     let log = dir.join("started.log");
     fs::write(

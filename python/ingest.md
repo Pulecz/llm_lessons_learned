@@ -91,8 +91,10 @@ raises `RecursionError`, not `TOMLDecodeError` or `JSONDecodeError`. `tomllib`
 gives up at about 500 levels, a 1,000-byte document, and sooner from a deep
 stack. `json`'s C scanner lasts to about 52,000 levels, 100 KB. A size cap
 does not stop the first. Where the input comes from someone else and a bad
-file must degrade, never crash, catch `RecursionError` next to the parser's
-own error.
+file must degrade, never crash, catch `RecursionError` and `ValueError`: the
+parsers' own errors are `ValueError`s, and a number of more than 4,300 digits
+raises a plain one. JSON's top level may also be a list or a number: check for
+a dict.
 
 ```python
 # BAD
@@ -108,11 +110,14 @@ import sys
 import tomllib
 
 
-def parse_pushed(text, loads=tomllib.loads, error=tomllib.TOMLDecodeError):
-    """Untrusted text to a dict: malformed or too deep warns and gives {}, never raises."""
+def parse_pushed(text, loads=tomllib.loads):
+    """Untrusted text to a dict: malformed, too deep or no dict warns and gives {}, never raises."""
     try:
-        return loads(text)
-    except (error, RecursionError) as exc:
+        data = loads(text)
+        if not isinstance(data, dict):
+            raise ValueError("the top level is no dict")
+        return data
+    except (ValueError, RecursionError) as exc:  # TOMLDecodeError and JSONDecodeError are ValueErrors
         print(f"ignored, using defaults: {type(exc).__name__}", file=sys.stderr)
         return {}
 
@@ -121,7 +126,10 @@ assert parse_pushed("a = 1") == {"a": 1}
 assert parse_pushed("not = = toml") == {}
 assert parse_pushed("a = " + "[" * 498 + "]" * 498) == {}          # 1,000 bytes
 deep_json = "[" * 60_000 + "]" * 60_000                              # 120 KB
-assert parse_pushed(deep_json, json.loads, json.JSONDecodeError) == {}
+assert parse_pushed(deep_json, json.loads) == {}
+assert parse_pushed("a = " + "9" * 4301) == {}                      # a plain ValueError out of int()
+assert parse_pushed('{"a": ' + "9" * 4301 + "}", json.loads) == {}
+assert parse_pushed("[1]", json.loads) == {}                        # valid JSON, no dict
 ```
 
 ## Check the shape of each element an outside API returns: a one-item list may arrive as an object, a separator as a string
@@ -464,8 +472,9 @@ Each picks its fields and formats them, and each must strip control characters (
 C1 CSI, bidi overrides) before printing, or a field rewrites the terminal. Written field by
 field, the two views drift apart: a field cleaned in one is printed raw in the other. Build
 the printed form of a record once, every field through the same cleaner, and let both views
-format from it. Test with a record whose every field is hostile, not only the fields a
-person types.
+format from it. The names of the fields are the stranger's too: print a fixed list of fields,
+so one that is not on it is not shown. Test with a record whose every field is hostile, not
+only the fields a person types.
 
 ```python
 # BAD
@@ -476,7 +485,9 @@ def list_line(rec):
 ```python
 import re
 
-_CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+# with the lone surrogates: print() raises UnicodeEncodeError on one
+_CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
+FIELDS = ("title", "time", "remote")  # your names: a record's own keys are as hostile as its values
 
 
 def one_line(text: str) -> str:
@@ -484,8 +495,8 @@ def one_line(text: str) -> str:
 
 
 def shown(rec: dict[str, str]) -> dict[str, str]:
-    """The printed form of a record: every field cleaned once, for every view."""
-    return {key: one_line(value) for key, value in rec.items()}
+    """The printed form of a record: the known fields, each cleaned once, for every view."""
+    return {key: one_line(rec.get(key, "")) for key in FIELDS}
 
 
 def list_line(rec: dict[str, str]) -> str:
@@ -497,9 +508,11 @@ def show_text(rec: dict[str, str]) -> str:
     return "".join(f"{key}: {value}\n" for key, value in shown(rec).items())
 
 
-hostile = {key: "x\x1b]0;owned\x07\x00\r\u202e\x9b2J" for key in ("title", "time", "remote")}
+bad = "x\x1b]0;owned\x07\x00\r\u202e\x9b2J\ud800"
+hostile = {key: bad for key in ("title", "time", "remote", bad)}  # in a key as well
 for text in (list_line(hostile), show_text(hostile)):
-    assert not _CONTROLS.search(text), text
+    assert not _CONTROLS.search(text), ascii(text)
+    text.encode()  # what print() does
 assert list_line(hostile) == "x]0;owned2J  x]0;owned2J"
 ```
 
@@ -633,7 +646,9 @@ so the hash changes for every record every time, and a consumer that re-reads
 sorted keys and fixed separators. Sorted keys fix key order only: an array the
 producer fills without an `ORDER BY` can reorder too, so compare two real
 exports of the same records before trusting the hash, and decide per array
-whether its order is data.
+whether its order is data. Encode with `surrogatepass`: a JSON string may hold a
+lone surrogate (`"\ud800"`), and plain `.encode()` stops the import on it with
+`UnicodeEncodeError`.
 
 ```python
 # BAD: the bytes as the producer wrote them
@@ -648,7 +663,7 @@ import zlib
 def content_hash(record: dict) -> int:
     """CRC-32 of the record with sorted keys and fixed separators."""
     text = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return zlib.crc32(text.encode())
+    return zlib.crc32(text.encode("utf-8", "surrogatepass"))
 
 
 a = json.loads(b'{"id": 1, "name": "x", "life-span": {"begin": "1990", "end": null}}')
@@ -656,6 +671,7 @@ b = json.loads(b'{"life-span": {"end": null, "begin": "1990"}, "name": "x", "id"
 assert zlib.crc32(json.dumps(a).encode()) != zlib.crc32(json.dumps(b).encode())
 assert content_hash(a) == content_hash(b)
 assert content_hash(a) != content_hash({**a, "name": "y"})
+assert content_hash(json.loads(r'{"name": "\ud800"}')) != content_hash({"name": ""})  # a lone surrogate
 ```
 
 ## A faster JSON parser refuses lines the standard library reads: fall back per line and count it
@@ -801,8 +817,11 @@ control and space categories lets both through, and they draw as a stack over th
 around them. Also require the first code point to be a base character: not a mark, a
 control, a format character, a separator, a surrogate or a noncharacter. Cap the marks after
 it; variation selectors (U+FE00 to U+FE0F) are category Mn, so leave them out of the count or
-a keycap fails. `str.strip()` keeps U+200B and the other format characters, so a refusal that
-does not name the code points it saw leaves the user guessing why `o` was refused.
+a keycap fails. Cap the code points of the whole cluster too: `o` with 5,000 variation
+selectors, or with 5,000 tag characters, is one cluster, and neither is in the count of marks.
+The longest form in Unicode 18's `emoji-test.txt` has 10. `str.strip()` keeps U+200B and the
+other format characters, so a refusal that does not name the code points it saw leaves the user
+guessing why `o` was refused.
 
 Read the categories from `regex`'s `\p{...}` classes, never from `unicodedata`: Python ships
 the Unicode version of its release (16.0 in 3.14), a year behind the emoji people type, so a
@@ -827,6 +846,7 @@ if unicodedata.category(symbol[0])[0] in "MCZ":
 import regex
 
 MARKS_MAX = 2
+CODE_POINTS_MAX = 10  # the longest form in Unicode 18's emoji-test.txt
 # nothing to show at the start of a cluster, from regex's Unicode data
 NO_BASE = regex.compile(r"[\p{M}\p{Cc}\p{Cf}\p{Z}\p{Cs}\p{Noncharacter_Code_Point}]")
 MARK = regex.compile(r"\p{M}")
@@ -835,7 +855,7 @@ MARK = regex.compile(r"\p{M}")
 def one_symbol(text: str) -> bool:
     """One grapheme cluster that starts with a base character and carries few marks."""
     text = text.strip()
-    if not regex.fullmatch(r"\X", text):
+    if len(text) > CODE_POINTS_MAX or not regex.fullmatch(r"\X", text):
         return False
     if NO_BASE.match(text):  # a mark, a control, a format character, a space
         return False
@@ -851,6 +871,9 @@ assert not one_symbol("\u033a\u032d\u0314\u0314")  # four marks, no letter: one 
 assert not one_symbol("\u20e3")  # a keycap with nothing in it
 assert not one_symbol("o\u200b")  # strip() keeps U+200B: two clusters
 assert not one_symbol("o\u0314\u0314\u0314")  # a Zalgo stack
+assert one_symbol("\U0001f469\U0001f3fb\u200d\u2764\ufe0f\u200d\U0001f48b\u200d\U0001f468\U0001f3fb")  # a kiss: 10
+assert not one_symbol("o" + "\ufe0f" * 5000)  # variation selectors, in no count of marks
+assert not one_symbol("o" + "\U000e0041" * 5000)  # tag characters
 print("ok")
 ```
 
@@ -982,6 +1005,10 @@ an open directory, one name per `os.open(..., dir_fd=)`, each with `O_NOFOLLOW`;
 then ask the open descriptor (`os.fstat`) whether it is a plain file, and read at
 most the size you allow. `O_NONBLOCK` keeps a planted pipe from holding the open.
 
+Neither flag looks at the name: `..`, `../f` and `/etc/passwd` leave the tree without a
+link, so refuse every part that is not one plain name before the first open. Ask
+`os.fstat` before `os.fdopen`, which raises on a directory and leaves the descriptor open.
+
 ```python
 # BAD
 path = tree / rel
@@ -997,7 +1024,10 @@ import tempfile
 
 
 def own_file(tree, parts, limit):
-    """The bytes of tree/parts..., or None for a link at any level, no plain file, or more than `limit`."""
+    """The bytes of tree/parts..., or None for a part that is not one plain name, a link at any level
+    below `tree`, no plain file, or more than `limit`. `tree` is your own path: a link there is followed."""
+    if not parts or any(part in ("", ".", "..") or "/" in part or "\0" in part for part in parts):
+        return None
     fd = os.open(tree, os.O_RDONLY | os.O_DIRECTORY)
     try:
         for part in parts[:-1]:
@@ -1009,9 +1039,12 @@ def own_file(tree, parts, limit):
         return None
     finally:
         os.close(fd)
+    if not stat.S_ISREG(os.fstat(file).st_mode):
+        os.close(file)
+        return None
     with os.fdopen(file, "rb") as f:
-        data = f.read(limit + 1) if stat.S_ISREG(os.fstat(file).st_mode) else None
-    return data if data is not None and len(data) <= limit else None
+        data = f.read(limit + 1)
+    return data if len(data) <= limit else None
 
 
 with tempfile.TemporaryDirectory() as d:
@@ -1027,6 +1060,11 @@ with tempfile.TemporaryDirectory() as d:
     assert own_file(tree, ("a", "f"), 3) is None
     assert [own_file(tree, p, 100) for p in (("a", "link"), ("b", "f"), ("a", "pipe"))] == [None] * 3
     assert not (tree / "b" / "f").is_symlink()  # the check that misses the directory link
+    for out in (("..", "outside", "f"), ("a", "../../outside/f"), (str(outside / "f"),), ("a", ""), ("a", "f\0"), ()):
+        assert own_file(tree, out, 100) is None, out  # no link in any of them
+    before = os.listdir("/proc/self/fd")
+    assert own_file(tree, ("a",), 100) is None  # a directory under the file's name
+    assert os.listdir("/proc/self/fd") == before  # and no descriptor left open
 ```
 
 `tarfile`'s `data` filter and `pathlib.Path.resolve()` answer other questions: the
@@ -1171,6 +1209,9 @@ take, and none of your code runs in between. Put the clock under it, at each rea
 the clock, handed over through `response_class`. And before `urllib` follows a redirect it reads that answer's whole
 body, without a limit: close it in `redirect_request`. The size stays with the loop.
 
+`urllib` also opens `file:` and `ftp:`, and follows a redirect to `ftp:`, where this clock does not run: take only http
+and https, for the first address and for each redirect.
+
 Not covered by this: the name lookup, the connecting, and the one read that is under way when the time ends.
 
 ```python
@@ -1191,6 +1232,7 @@ import socket
 import threading
 import time
 import types
+import urllib.parse
 import urllib.request
 
 
@@ -1237,15 +1279,21 @@ class ClockedHTTP(urllib.request.HTTPSHandler, urllib.request.HTTPHandler):
         return self.do_open(self.connection(http.client.HTTPSConnection), req, context=self._context)
 
 
+def web(url):
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        raise ValueError(f"not http or https: {url!r}")
+    return url
+
+
 class Redirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         fp.close()                                  # else urllib reads that whole body first
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        return super().redirect_request(req, fp, code, msg, headers, web(newurl))
 
 
 def download(url, limit, seconds):
     opener = urllib.request.build_opener(ClockedHTTP(seconds), Redirects)
-    with opener.open(url, timeout=5) as response:   # 5: for one read of the socket
+    with opener.open(web(url), timeout=5) as response:  # 5: for one read of the socket
         body = bytearray()
         while part := response.read1(1 << 20):
             body += part
@@ -1286,17 +1334,20 @@ def serve(listener):
 listener = socket.create_server(("127.0.0.1", 0))
 threading.Thread(target=serve, args=(listener,), daemon=True).start()
 base = f"http://127.0.0.1:{listener.getsockname()[1]}"
+ftp = "ftp" + base.removeprefix("http") + "/x"
+ANSWERS["/ftp"] = (f"HTTP/1.1 302 Found\r\nLocation: {ftp}\r\n\r\n".encode(), b"")
 assert download(base + "/whole", 3, 60) == b"abc"
 assert download(base + "/moved", 3, 60) == b"abc"   # and nothing of the redirect's own body is waited for
-for path, limit, error in (("/cut", 9, http.client.IncompleteRead), ("/whole", 2, ValueError),
-                           ("/header", 9, TimeoutError), ("/chunk", 9, TimeoutError)):
+for url, limit, error in ((base + "/cut", 9, http.client.IncompleteRead), (base + "/whole", 2, ValueError),
+                          (base + "/header", 9, TimeoutError), (base + "/chunk", 9, TimeoutError),
+                          (base + "/ftp", 9, ValueError), (ftp, 9, ValueError), ("file:///dev/null", 9, ValueError)):
     began = time.monotonic()
     try:
-        download(base + path, limit, 0.3)
+        download(url, limit, 0.3)
     except error:
-        assert time.monotonic() - began < 1, path
+        assert time.monotonic() - began < 1, url
         continue
-    raise AssertionError(path)
+    raise AssertionError(url)
 listener.close()
 ```
 

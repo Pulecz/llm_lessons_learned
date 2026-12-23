@@ -96,8 +96,12 @@ up to ten redirects on its own, and none of them passes that check, so one 302 f
 next request to `http://127.0.0.1:<port>/` or to `169.254.169.254`. A name that resolves to a public address at the
 check and to a private one at the fetch (DNS rebinding) gets past it too. Put the address check where the
 connection is made: a `net.Dialer` whose `Control` function sees the resolved `ip:port` after DNS and before
-`connect(2)`, and refuses an inward one. Add `CheckRedirect` for what only a URL shows (the scheme, a hop cap).
+`connect(2)`, and refuses an inward one. Check the scheme in the transport's `RoundTrip`, which every request goes
+through; `CheckRedirect` sees the redirects only, so it can cap the hops and never sees a first `http://`.
 Set the transport's `Proxy` to nil, or the dialer only ever sees the proxy's address.
+`netip`'s own predicates miss ranges that lead inward: an IPv6 address can carry an IPv4 one (NAT64's `64:ff9b::/96`,
+6to4's `2002::/16`), so allow only `2000::/3` of IPv6 and refuse the special ranges in it. No range tells a
+neighbour's or this machine's own global address from any other: where that matters, add your own prefixes.
 
 ```go
 // BAD: the check covers the first URL; the client follows redirects unchecked
@@ -124,10 +128,30 @@ import (
 // private network.
 var ErrInward = errors.New("fetch: an inward address")
 
+// ErrScheme is a fetch refused because its URL is not https.
+var ErrScheme = errors.New("fetch: not https")
+
+// global is all of IPv6 that is given out as public addresses. Outside it are
+// NAT64 (64:ff9b::a9fe:a9fe is 169.254.169.254), the old site-local fec0::/10
+// and more. A network that reaches IPv4 only through NAT64 cannot fetch from
+// an IPv4-only host with this rule.
+var global = netip.MustParsePrefix("2000::/3")
+
+// inward is the special ranges that netip has no predicate for.
 var inward = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("100.64.0.0/10"), // carrier-grade NAT, Tailscale
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"), // 6to4 relays
+	netip.MustParsePrefix("198.18.0.0/15"),  // benchmark networks
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
 	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("2001::/23"), // IETF protocols, Teredo among them
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"), // 6to4: 2002:7f00:1:: is 127.0.0.1
+	netip.MustParsePrefix("3fff::/20"),
 }
 
 // Public says whether a fetch may connect to ip.
@@ -135,6 +159,9 @@ func Public(ip netip.Addr) bool {
 	ip = ip.Unmap() // ::ffff:127.0.0.1 is 127.0.0.1
 	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
 		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
+		return false
+	}
+	if ip.Is6() && !global.Contains(ip) {
 		return false
 	}
 	for _, p := range inward {
@@ -154,21 +181,36 @@ func control(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
-// NewClient is the only client that fetches a given URL: every connection it
-// makes, the first, a redirect's or a changed DNS answer's, is checked.
+// httpsOnly refuses a request that is not https before it connects.
+type httpsOnly struct{ *http.Transport }
+
+// RoundTrip is called for the first request and for each redirect's.
+func (t httpsOnly) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != "https" {
+		if req.Body != nil {
+			_ = req.Body.Close() // a RoundTripper closes it on an error too
+		}
+		return nil, ErrScheme
+	}
+	return t.Transport.RoundTrip(req)
+}
+
+// NewClient is the only client that fetches a given URL. Every request it
+// sends, the first or a redirect's, must be https, and every address it
+// connects to, a changed DNS answer's too, must be public.
 func NewClient() *http.Client {
 	return &http.Client{
 		Timeout: 20 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 || req.URL.Scheme != "https" {
-				return ErrInward
+		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("fetch: too many redirects")
 			}
 			return nil
 		},
-		Transport: &http.Transport{
+		Transport: httpsOnly{&http.Transport{
 			Proxy:       nil, // through a proxy the dialer sees only the proxy
 			DialContext: (&net.Dialer{Timeout: 10 * time.Second, Control: control}).DialContext,
-		},
+		}},
 	}
 }
 ```
@@ -181,26 +223,46 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"sync/atomic"
 	"testing"
 )
 
+func TestPublic(t *testing.T) {
+	for ip, want := range map[string]bool{
+		"1.1.1.1": true, "2606:4700:4700::1111": true, "::ffff:1.1.1.1": true,
+		"::ffff:127.0.0.1": false, "::127.0.0.1": false, "fd00::1": false,
+		"64:ff9b::a9fe:a9fe": false, "64:ff9b:1::1": false, "2002:7f00:1::": false,
+		"2001::1": false, "fec0::1": false, "198.18.0.1": false, "192.0.0.8": false,
+		"192.0.2.1": false, "192.88.99.1": false, "198.51.100.1": false, "203.0.113.1": false,
+		"100.64.0.1": false, "255.255.255.255": false, "2001:db8::1": false, "3fff::1": false,
+	} {
+		if got := Public(netip.MustParseAddr(ip)); got != want {
+			t.Errorf("Public(%s) = %v, want %v", ip, got, want)
+		}
+	}
+}
+
 // TestNewClientNeverReachesLoopback drives the client alone, with no URL check
-// in front: the loopback server sees no request.
+// in front: http is refused for its scheme before any address is looked at,
+// https for the address, and neither loopback server sees a request.
 func TestNewClientNeverReachesLoopback(t *testing.T) {
 	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
-	defer srv.Close()
-	resp, err := NewClient().Get(srv.URL)
-	if err == nil {
-		_ = resp.Body.Close()
-		t.Fatal("the client reached a loopback server")
-	}
-	if !errors.Is(err, ErrInward) {
-		t.Errorf("err = %v, want ErrInward", err)
+	h := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) })
+	plain, secure := httptest.NewServer(h), httptest.NewTLSServer(h)
+	defer plain.Close()
+	defer secure.Close()
+	for url, want := range map[string]error{plain.URL: ErrScheme, secure.URL: ErrInward} {
+		resp, err := NewClient().Get(url)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		if !errors.Is(err, want) {
+			t.Errorf("%s: err = %v, want %v", url, err, want)
+		}
 	}
 	if n := hits.Load(); n != 0 {
-		t.Errorf("the server saw %d requests", n)
+		t.Errorf("the servers saw %d requests", n)
 	}
 }
 ```
@@ -281,8 +343,9 @@ In `html/template` a `{{f}}` inside an attribute runs `f` through reflection, an
 the attribute's context adds, on every render. A value that never changes while the process runs (a path prefix, a
 base URL, a build id) written as a func is paid on every address of every page, whether the value is set or empty.
 Write it into the template text before `Parse` (`strings.ReplaceAll` on each file), parse once per value, and keep
-the func under the same name for a spelling the replace misses. Text written in this way skips the escaper, so check
-the value at start: only characters that are safe in HTML and in a URL.
+the func under the same name for a spelling the replace misses. Text written in this way skips the escaper and is
+parsed as template text, so hold the value at start against a pattern of its whole form: a path prefix is empty or
+`/segment`s. A list of refused characters lets `javascript:alert(1)//`, `//other.example` and `{{` through.
 
 ```go
 // BAD: a reflective call, plus the URL escaper's, on every address of every page
@@ -301,15 +364,20 @@ import (
 	"html/template"
 	"io/fs"
 	"path"
+	"regexp"
 	"strings"
 )
+
+// prefixForm is a path on this site with no "/" at its end, or nothing. It
+// starts every link unescaped, so no scheme, no host ("//x") and no "{{" fits.
+var prefixForm = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)*$`)
 
 // Parse parses the files of fsys that match glob, each {{pfx}} in their text
 // replaced by prefix first. The func pfx stays, for a spelling such as
 // {{ pfx }} that the replace misses.
 func Parse(fsys fs.FS, glob, prefix string) (*template.Template, error) {
-	if strings.ContainsAny(prefix, "<>\"'& ") {
-		return nil, fmt.Errorf("prefix %q: it is written into the pages unescaped", prefix)
+	if !prefixForm.MatchString(prefix) {
+		return nil, fmt.Errorf("prefix %q: want nothing or a path such as /app", prefix)
 	}
 	t := template.New("").Funcs(template.FuncMap{"pfx": func() string { return prefix }})
 	names, err := fs.Glob(fsys, glob)
@@ -359,8 +427,13 @@ func TestParse(t *testing.T) {
 	if want := `<a href="/app/x">x</a><a href="/app/y">y</a>`; b.String() != want {
 		t.Errorf("got %s, want %s", b.String(), want)
 	}
-	if _, err := Parse(files, "p/*.html", `/a"b`); err == nil {
-		t.Error("a prefix with a quote was taken")
+	if _, err := Parse(files, "p/*.html", ""); err != nil {
+		t.Error(err)
+	}
+	for _, bad := range []string{`/a"b`, "javascript:alert(1)//", "//evil.example", "/{{.}}", "/app/", "app"} {
+		if _, err := Parse(files, "p/*.html", bad); err == nil {
+			t.Errorf("the prefix %q was taken", bad)
+		}
 	}
 }
 ```

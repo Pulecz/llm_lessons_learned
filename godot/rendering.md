@@ -83,3 +83,72 @@ static func hide_frame(box: SubViewportContainer, view: SubViewport) -> void:
 	box.hide()  # sets the update mode to disabled
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 ```
+
+## With an off-centre camera, compute the pick ray yourself: project_ray_normal leaves the frustum offset out
+
+**Applies:** godot · **Seen on:** Godot 4.8 · **Recorded cases:** 1
+
+`Camera3D.set_frustum(size, offset, near, far)` with an offset moves the middle of the picture,
+for example up when a bar covers the bottom of the screen. `unproject_position` counts the
+offset; `project_ray_normal` does not. The picture is right and every mouse click lands
+elsewhere, by more the larger the offset is. Compute the ray from the lens and the offset in one
+function and give every caller that one. Test it as a round trip: `unproject_position` of a
+ground point, then the ray through that pixel, must meet the same point.
+
+```gdscript
+extends Camera3D
+## A camera whose middle lies above a bar that covers `bar_share` of the screen's height.
+
+var bar_share := 0.0
+
+
+func set_bar(share: float) -> void:
+	bar_share = share
+	var tall := 2.0 * near * tan(deg_to_rad(fov) / 2.0)
+	set_frustum(tall, Vector2(0.0, -share / 2.0 * tall), near, far)
+
+
+## The line of sight through a point of the screen.
+func ray_through(at: Vector2) -> Vector3:
+	var screen := get_viewport().get_visible_rect().size
+	var half := tan(deg_to_rad(fov) / 2.0)
+	var across := (at.x / screen.x * 2.0 - 1.0) * half * screen.x / screen.y
+	var up := (1.0 - at.y / screen.y * 2.0 - bar_share) * half
+	return (global_basis * Vector3(across, up, -1.0)).normalized()
+```
+
+## Draw many short effects from one MultiMesh with birth times, not from a node each
+
+**Applies:** godot · **Seen on:** Godot 4.8 · **Recorded cases:** 1
+
+Muzzle flashes, smoke and shells live for a fraction of a second and come by the hundred. A node
+with a tween for each costs its creation, its removal and a script call a frame. Write each one
+once into a fixed list of a `MultiMesh`, with the time it begins in the instance's custom data,
+and let the shader move, grow and fade it from the clock. Nothing is done for it afterwards.
+Colours given to `set_instance_color` reach the shader unconverted: pass
+`color.srgb_to_linear()`, or they come out too pale.
+
+```gdscript
+extends MultiMeshInstance3D
+## A ring of effects. The shader reads INSTANCE_CUSTOM (begin, life) and its own clock.
+
+const ROOM := 1024
+
+var _next := 0
+
+
+func _ready() -> void:
+	multimesh = MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_colors = true
+	multimesh.use_custom_data = true
+	multimesh.mesh = QuadMesh.new()
+	multimesh.instance_count = ROOM
+
+
+func add(at: Vector3, width: float, color: Color, begins: float, life: float) -> void:
+	multimesh.set_instance_transform(_next, Transform3D(Basis.from_scale(Vector3.ONE * width), at))
+	multimesh.set_instance_color(_next, color.srgb_to_linear())
+	multimesh.set_instance_custom_data(_next, Color(begins, life, 0.0, 0.0))
+	_next = (_next + 1) % ROOM
+```

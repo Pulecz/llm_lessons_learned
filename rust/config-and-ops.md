@@ -76,10 +76,11 @@ let img = image::ImageReader::new(std::io::Cursor::new(bytes))
 ```
 
 ```rust
-/// Refuse before any decoder allocates; the message names the knob.
+/// Refuse before any decoder allocates; the message names the knob. The sizes come from the file,
+/// so the product is taken in 128 bits: in 64, 2^31 x 2^31 x 4 is 0.
 fn check_size(width: u32, height: u32, max_mb: u64) -> Result<(), String> {
-    let need = u64::from(width) * u64::from(height) * 4;
-    if need > max_mb * 1024 * 1024 {
+    let need = u128::from(width) * u128::from(height) * 4;
+    if need > u128::from(max_mb) * 1024 * 1024 {
         return Err(format!(
             "{width} x {height} needs {} MB decoded, over the {max_mb} MB limit \
              ([perf] decode_max_mb)",
@@ -94,6 +95,8 @@ fn refuses_with_the_knob_and_decodes_under_it() {
     let err = check_size(1100, 1000, 4).unwrap_err();
     assert!(err.contains("needs 5 MB") && err.contains("decode_max_mb"), "{err}");
     assert!(check_size(1100, 1000, 8).is_ok());
+    assert!(check_size(1 << 31, 1 << 31, 8).is_err());
+    assert!(check_size(u32::MAX, u32::MAX, u64::MAX).is_ok());
 }
 ```
 
@@ -658,8 +661,13 @@ regenerates the lock and every check is green. Before each commit that touches a
 `--locked` so a stale lock fails there instead of months later.
 
 ```sh
-# before committing a manifest change: build exactly what is staged, in a copy
-d=$(mktemp -d)
+# before committing a manifest change: build exactly what is staged, in a copy (it stays: remove $d
+# afterwards). Not below /tmp: cargo obeys the .cargo/config.toml of every folder above the one it
+# starts in, and any user can make /tmp/.cargo. Not below the repository either: an unstaged
+# `[workspace]` in its Cargo.toml claims the copy. A new account or a container has no ~/.cache yet,
+# so it is made first
+cache=${XDG_CACHE_HOME:-$HOME/.cache}
+mkdir -p -m 700 "$cache" && d=$(mktemp -d "$cache/staged.XXXXXX") || exit 1
 git checkout-index -a --prefix="$d/"
 (cd "$d" && CARGO_TARGET_DIR="$d/target" cargo build --locked --workspace)
 ```
@@ -671,8 +679,9 @@ git checkout-index -a --prefix="$d/"
 Cargo looks for `.cargo/config.toml` in the directory it is started in and in each one above it, not beside the
 manifest. The file may name programs: `build.rustc`, `build.rustc-wrapper`, a credential helper, a linker. `cargo fetch`
 compiles nothing, and still asks `rustc` for its version first, so it runs the named program. Fetching is the step a
-sandbox leaves the network on for, on the thought that no code of the crate runs in it. Start it in a directory outside
-the tree and name the crate with `--manifest-path`; build afterwards with the network off.
+sandbox leaves the network on for, on the thought that no code of the crate runs in it. Start it in an empty directory
+outside the tree, below none that another user can write (`/tmp` is one), and name the crate with `--manifest-path`;
+build afterwards with the network off.
 
 ```sh
 # BAD: the tree's own config is read
@@ -680,8 +689,11 @@ the tree and name the crate with `--manifest-path`; build afterwards with the ne
 ```
 
 ```sh
-# started outside the tree: only the config of $empty, of / and of CARGO_HOME counts
-empty=$(mktemp -d)
+# started outside the tree: the config of $empty, of each folder above it and of CARGO_HOME counts,
+# so $empty is made where all of these are yours or root's. Never below /tmp: any user can make
+# /tmp/.cargo/config.toml. A new account or a container has no ~/.cache yet, so it is made first
+cache=${XDG_CACHE_HOME:-$HOME/.cache}
+mkdir -p -m 700 "$cache" && empty=$(mktemp -d "$cache/empty.XXXXXX") || exit 1
 (cd "$empty" && cargo fetch --locked --manifest-path "$tree/Cargo.toml")
 ```
 

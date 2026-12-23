@@ -169,10 +169,12 @@ that touches the filesystem (remove the temp file, the empty folders made so
 far) is a syscall on the very target that may be the reason for the cancel:
 on a hung network share or a FUSE server that stopped answering, `rmdir`
 sleeps in the kernel and never returns, and no timeout or cancel reaches it.
-Set the end state first, then hand the cleanup to a detached blocking task
-that nothing awaits; the runtime's shutdown abandons it. A timeout around the
-cleanup is no fix: the job is still pinned until it fires, and no length is
-right for a dead mount.
+Set the end state first, then hand the cleanup to a plain thread that nothing
+joins. A `spawn_blocking` nobody awaits holds the quit all the same: dropping
+the runtime, as the end of `#[tokio::main]` does, waits without a limit for one
+that has started; only `shutdown_timeout` or `shutdown_background` leaves it
+behind. A timeout around the cleanup is no fix: the job is still pinned until
+it fires, and no length is right for a dead mount.
 
 ```rust
 // GOOD: the end state never waits on a syscall that may not return (tokio)
@@ -190,16 +192,46 @@ pub fn finish_cancelled(state: &Arc<Mutex<JobState>>, made_dirs: Vec<PathBuf>) {
     if let Ok(mut s) = state.lock() {
         *s = JobState::Cancelled;
     }
-    // 2. the cleanup, detached: on a dead share each rmdir may block for good,
-    //    so nothing awaits the handle and the runtime's shutdown abandons it
-    drop(tokio::task::spawn_blocking(move || {
+    // 2. the cleanup, detached: on a dead share each rmdir may block for good
+    detached(move || {
         for dir in made_dirs.iter().rev() {
             // only an empty folder goes; one that fails is left where it is
             if std::fs::remove_dir(dir).is_err() {
                 continue;
             }
         }
-    }));
+    });
+}
+
+/// Runs `work` on a thread that neither the runtime's end nor `main`'s waits for (a started
+/// `spawn_blocking` would hold the first). A quit right after may cut the work short.
+fn detached(work: impl FnOnce() + Send + 'static) {
+    if let Err(e) = std::thread::Builder::new().spawn(work) {
+        eprintln!("no thread for the cleanup, it is left undone: {e}");
+    }
+}
+
+#[test]
+fn the_runtime_ends_while_the_cleanup_hangs() {
+    use std::sync::mpsc::channel;
+    let (release, hung) = channel::<()>();
+    let (tx, ended) = channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (tell, started) = channel();
+        runtime.block_on(async {
+            detached(move || {
+                tell.send(()).unwrap();
+                assert!(hung.recv().is_err()); // a syscall that does not return
+            });
+        });
+        started.recv().unwrap();
+        drop(runtime); // as the end of `#[tokio::main]` does
+        tx.send(()).unwrap();
+    });
+    let quit = ended.recv_timeout(std::time::Duration::from_secs(5));
+    drop(release);
+    assert!(quit.is_ok(), "the runtime's end waits for the cleanup");
 }
 ```
 
@@ -406,7 +438,10 @@ until the answer comes: no key is read, no frame drawn. A `tokio::time::timeout`
 wait bounds the stall and repeats it at every event. Do not await the handle: the helper sends
 its answer on a channel the loop selects on. Keep at most one request a subject in the air (a
 hung mount would otherwise take a pool thread an event), ask once more after an answer when the
-event came again meanwhile, and drop an answer for a subject that has moved on.
+event came again meanwhile, and drop an answer for a subject that has moved on. The first answer
+comes on the channel too: a call made before the loop holds it before the first key. A helper
+that may never return runs on a plain thread, since dropping the runtime at quit waits for a
+`spawn_blocking` that has started.
 
 ```rust
 // BAD: off the thread, still on the loop; the limit is the length of each freeze
@@ -421,7 +456,9 @@ Some(()) = mounts_changed.recv() => {
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc;
 
-/// The stat that is not answered yet, and whether to ask again after it.
+/// The stat that is not answered yet, and whether to ask again after it. Only the folder asked
+/// last is known here: where the user can go back and forth between two dead mounts, keep the set
+/// of all that are out, or each turn takes one more thread.
 #[derive(Default)]
 struct Probes {
     out: Option<PathBuf>,
@@ -458,34 +495,46 @@ fn device_of(path: &Path) -> Option<u64> {
 }
 
 type Answer = (PathBuf, Option<u64>);
+/// `device_of`, or a test's stand-in for a dead mount.
+type Stat = fn(&Path) -> Option<u64>;
 
-fn start(probes: &mut Probes, path: &Path, tx: &mpsc::UnboundedSender<Answer>) {
+fn start(probes: &mut Probes, path: &Path, stat: Stat, tx: &mpsc::UnboundedSender<Answer>) {
     if !probes.ask(path) {
         return;
     }
     let (tx, path) = (tx.clone(), path.to_path_buf());
-    // Not awaited: the answer is a message the loop takes when it comes.
-    tokio::task::spawn_blocking(move || {
-        let dev = device_of(&path);
+    // Not awaited: the answer is a message the loop takes when it comes. Not `spawn_blocking`:
+    // the runtime's end would wait for it.
+    let helper = std::thread::Builder::new().spawn(move || {
+        let dev = stat(&path);
         // The loop is gone when this fails; nobody is left to tell.
         drop(tx.send((path, dev)));
     });
+    if helper.is_err() {
+        probes.out = None; // no thread to be had: the next event asks again
+    }
 }
 
-async fn run_loop(mut mounts_changed: mpsc::Receiver<()>, mut keys: mpsc::Receiver<char>, folder: PathBuf) {
+async fn run_loop(
+    mut mounts_changed: mpsc::Receiver<()>,
+    mut keys: mpsc::Receiver<char>,
+    folder: PathBuf,
+    stat: Stat,
+) {
     let (tx, mut rx) = mpsc::unbounded_channel::<Answer>();
     let mut probes = Probes::default();
-    let mut shown_dev = device_of(&folder);
+    let mut shown_dev = None; // until the first answer; keys are read meanwhile
+    start(&mut probes, &folder, stat, &tx);
     loop {
         tokio::select! {
-            Some(()) = mounts_changed.recv() => start(&mut probes, &folder, &tx),
+            Some(()) = mounts_changed.recv() => start(&mut probes, &folder, stat, &tx),
             Some((path, dev)) = rx.recv() => {
                 let (act, again) = probes.answered(&path);
                 if act && dev != shown_dev {
-                    shown_dev = dev; // another filesystem there now: watch and read it anew
+                    shown_dev = dev; // the first answer, or another filesystem: watch and read it
                 }
                 if again {
-                    start(&mut probes, &folder, &tx);
+                    start(&mut probes, &folder, stat, &tx);
                 }
             }
             key = keys.recv() => {
@@ -499,8 +548,31 @@ async fn run_loop(mut mounts_changed: mpsc::Receiver<()>, mut keys: mpsc::Receiv
 
 #[cfg(test)]
 mod tests {
-    use super::Probes;
+    use super::{Probes, run_loop};
     use std::path::Path;
+    use tokio::sync::mpsc;
+
+    #[test]
+    fn a_dead_mount_holds_neither_the_first_key_nor_the_quit() {
+        fn dead(_: &Path) -> Option<u64> {
+            loop {
+                std::thread::park();
+            }
+        }
+        let (tx, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let (_mounts, mounts_changed) = mpsc::channel(1);
+            let (press, keys) = mpsc::channel(1);
+            press.try_send('q').unwrap();
+            drop(press); // the loop returns once it has read the keys to their end
+            runtime.block_on(run_loop(mounts_changed, keys, "/dead".into(), dead));
+            drop(runtime);
+            tx.send(()).unwrap();
+        });
+        let quit = ended.recv_timeout(std::time::Duration::from_secs(5));
+        assert!(quit.is_ok(), "no key was read, or the quit waits");
+    }
 
     #[test]
     fn one_stat_out_and_one_more_after_a_change() {
@@ -528,7 +600,9 @@ keeps that thread, so every other call on the connection waits until it returns.
 owner of the state answers in microseconds hide this; the first method whose answer waits for an
 outside process shows it. Make that one method `async fn`, run its wait on a thread of its own and
 await the result; the others can stay plain `fn`. Keep the thread's wait bounded as the method's
-was, so the threads in the air stay bounded too.
+was, and the number of waits too: every call starts a thread, any program on the bus can call in
+a loop, and a limit on each wait is none on how many there are. A panic in the wait goes to the
+caller as an error: the thread that was to answer is gone, and the caller would wait for good.
 
 ```rust
 // BAD: the wait holds the thread every method call of the connection runs on
@@ -544,9 +618,34 @@ impl Iface {
 
 ```rust
 use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
+
+/// As many waits run at once, each on its thread; one more is refused, and its caller told.
+const MAX_WAITS: usize = 8;
+static WAITS: AtomicUsize = AtomicUsize::new(0);
+
+/// One of the `MAX_WAITS`, given back when it is dropped, by a panic too.
+struct Place;
+
+impl Place {
+    fn take() -> std::io::Result<Place> {
+        let more = |n| (n < MAX_WAITS).then_some(n + 1);
+        match WAITS.try_update(Ordering::AcqRel, Ordering::Acquire, more) {
+            Ok(_) => Ok(Place),
+            Err(_) => Err(std::io::Error::other("too many calls are waiting already")),
+        }
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        WAITS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 /// A value a thread of its own hands to an async method. The guard lives only inside `poll`, so
 /// no lock crosses an await.
@@ -567,17 +666,20 @@ impl<T> Future for Handoff<T> {
     }
 }
 
-/// `wait` run on a thread of its own, its result awaited without holding the executor. In a zbus
-/// interface the waiting method alone becomes async:
+/// `wait` run on a thread of its own, its result awaited without holding the executor; an error if
+/// it panicked. In a zbus interface the waiting method alone becomes async:
 /// `async fn get_monitor(&self) -> ... { let rx = self.send(..)?;
-/// off_executor(move || rx.recv_timeout(WAIT))?.await ... }`
+/// off_executor(move || rx.recv_timeout(WAIT))?.await? ... }`
 pub fn off_executor<T: Send + 'static>(
     wait: impl FnOnce() -> T + Send + 'static,
-) -> std::io::Result<Handoff<T>> {
+) -> std::io::Result<Handoff<std::io::Result<T>>> {
+    let place = Place::take()?;
     let slot = Arc::new(Mutex::new((None, None::<Waker>)));
     let theirs = Arc::clone(&slot);
     std::thread::Builder::new().spawn(move || {
-        let value = wait();
+        let value = catch_unwind(AssertUnwindSafe(wait))
+            .map_err(|_| std::io::Error::other("the wait panicked"));
+        drop(place);
         let mut slot = theirs.lock().unwrap_or_else(PoisonError::into_inner);
         slot.0 = Some(value);
         if let Some(waker) = slot.1.take() {
@@ -589,7 +691,7 @@ pub fn off_executor<T: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use super::off_executor;
+    use super::{MAX_WAITS, off_executor};
     use std::sync::mpsc::channel;
     use std::time::Duration;
 
@@ -604,7 +706,26 @@ mod tests {
         // One thread runs both tasks: this one is answered while `slow` waits.
         assert_eq!(tokio::spawn(async { 7 }).await.expect("the quick task"), 7);
         tx.send(42).expect("slow still waits");
-        assert_eq!(slow.await.expect("the slow task"), Ok(42));
+        assert_eq!(slow.await.expect("the slow task").expect("no panic"), Ok(42));
+
+        // A panic in the wait is an error for the caller, not a wait without end.
+        let panics = off_executor::<()>(|| panic!("in the wait")).expect("a thread");
+        let answer = tokio::time::timeout(Duration::from_secs(5), panics).await;
+        assert!(answer.expect("the caller waits for good").is_err());
+
+        // `MAX_WAITS` calls wait, the next is refused; a wait that ends gives its place back.
+        let wait = |_| {
+            let (tx, rx) = channel::<()>();
+            (tx, off_executor(move || rx.recv().is_ok()))
+        };
+        let (hold, waits): (Vec<_>, Vec<_>) = (0..MAX_WAITS).map(wait).unzip();
+        assert!(waits.iter().all(Result::is_ok));
+        assert!(off_executor(|| ()).is_err());
+        drop(hold);
+        for wait in waits {
+            assert!(!wait.expect("a place").await.expect("no panic"));
+        }
+        assert!(off_executor(|| ()).is_ok());
     }
 }
 ```

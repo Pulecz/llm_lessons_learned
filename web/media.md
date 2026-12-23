@@ -1,59 +1,5 @@
 # Web pages: media
 
-## Only the playing video and the next hold a src: every other video with one keeps a connection to the host
-
-**Applies:** html, dom · **Recorded cases:** 2
-
-A browser opens at most six connections to one host over HTTP/1.1 (Firefox's
-`network.http.max-persistent-connections-per-server`, and Chromium's fixed limit). A `<video>`
-with a `src` holds one of them while it downloads: a paused video, a video scrolled out of sight
-and a video with `preload="auto"` or `"metadata"` all keep reading a big file. Once six do, the
-next video's request waits for one of them to finish, and the video the person just scrolled to
-shows its poster and never starts; the page's other requests can wait behind them too. A small
-file finishes downloading in a moment and frees its connection, so a page tested on short clips,
-or on a folder of small files, looks fine.
-
-Give a `src` only to the video that plays and the one after it; keep the others' address in a
-`data-src`, and show their poster meanwhile. Taking a video's stream away is two steps:
-`removeAttribute("src")`, then `load()`. Without the `load()` the element keeps its request open.
-
-A probe in headless Firefox 159.0.1 (eight such videos on a localhost page, each answer 4 MB of a
-real WebM sent at about 40 KB/s): six answers opened at 0.6 s and the seventh and eighth waited, in
-3 runs of 3. Taking the `src` from six of them at 7 s, with `load()`, started the other two at 7.6 s;
-without `load()` (1 run) the two never started before the probe ended at 14 s. A `fetch` sent at 3 s
-waited until 7.6 s in 2 runs of 3 and got through at once in the third.
-
-```html
-<!-- BAD: every video in the window streams, paused or not -->
-<video src="/blob/a" preload="auto" poster="/thumb/a"></video>
-<video src="/blob/b" preload="auto" poster="/thumb/b"></video>
-<video src="/blob/c" preload="metadata" poster="/thumb/c"></video>
-```
-
-```ts
-/** Which items of the feed hold a stream: the current one and the next. */
-export function srcOf(i: number, cur: number): boolean {
-  return i === cur || i === cur + 1;
-}
-
-/** How much each item preloads: the current all of it, the next its first bytes. */
-export function preloadOf(i: number, cur: number): "auto" | "metadata" | "none" {
-  return i === cur ? "auto" : i === cur + 1 ? "metadata" : "none";
-}
-
-/** Give or take a video's stream; its address waits in data-src meanwhile. */
-export function applyVideo(v: HTMLVideoElement, i: number, cur: number): void {
-  const want = v.dataset.src ?? "";
-  v.preload = preloadOf(i, cur);
-  if (srcOf(i, cur)) {
-    if (v.getAttribute("src") !== want) v.src = want;
-  } else if (v.hasAttribute("src")) {
-    v.removeAttribute("src");
-    v.load(); // closes the request; the poster shows again
-  }
-}
-```
-
 ## A failed picture hidden with visibility takes no click: hide it with opacity
 
 **Applies:** css, playwright, chromium · **Seen on:** playwright-go v0.6201.1, Chromium 151.0.7922.34; Firefox not run · **Caught by:** a browser test that clicks a card whose picture failed to load · **Recorded cases:** 1
@@ -169,7 +115,8 @@ func video(path, mime string) http.HandlerFunc {
 		defer f.Close()
 		st, err := f.Stat()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			slog.Error("video", "err", err) // the error names the file's full path: the log only
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", mime) // the file's true type

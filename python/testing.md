@@ -1097,44 +1097,55 @@ else:
 **Applies:** general · **Recorded cases:** 1
 
 A check that asks "may this be committed?" (a package's file list, a filter for a public copy, a licence scan) has to
-read what the commit will hold: tracked edits and new files. `git ls-files`, `git archive HEAD` and `git ls-tree HEAD`
-read the last commit. A new file then passes the check before its commit and fails it after, when the commit is made.
-Build the next commit's tree in a throwaway index (`GIT_INDEX_FILE`) and check that tree; HEAD, the real index and the
-files stay as they were.
+read what the commit will hold: tracked edits and new files. `git archive HEAD` and `git ls-tree HEAD` read the last
+commit, and `git ls-files` the index, which knows a new file only once it is staged. A new file then passes the check
+before its commit and fails it after, when the commit is made. In a pre-commit hook the tree is known exactly: `git
+write-tree`, with the environment git gave the hook, for `git commit -a` and `git commit FILE` too. Before that, build
+the likely one in a copy of the index (`GIT_INDEX_FILE`) and check that tree; HEAD, the real index and the files stay as
+they were. Start from the index, not from HEAD, or a file staged with `git add -f` is missing. Read names with `-z`:
+without it git puts a name that is not ASCII in quotes, with its bytes as numbers, and a check for `.pem` misses it.
 
 ```python
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 
+def git(repo, *args, env=None):
+    return subprocess.run(["git", "-C", repo, *args], env=env, check=True, capture_output=True).stdout
+
+
 def next_commit_tree(repo):
-    """The tree `git commit -a` plus every new file would make: tracked edits and untracked files, .gitignore kept.
-    Built in a throwaway index; HEAD, the real index and the files stay as they were."""
+    """The tree of what is staged plus every tracked edit and new file; an ignored file only when it is staged.
+    Built in a copy of the index; HEAD, the real index and the files stay as they were."""
+    index = os.fsdecode(git(repo, "rev-parse", "--path-format=absolute", "--git-path", "index").removesuffix(b"\n"))
     with tempfile.TemporaryDirectory() as d:
         env = {**os.environ, "GIT_INDEX_FILE": os.path.join(d, "index")}
-        for args in (["read-tree", "HEAD"], ["add", "-A"]):
-            subprocess.run(["git", "-C", repo, *args], env=env, check=True, capture_output=True)
-        return subprocess.run(["git", "-C", repo, "write-tree"], env=env, check=True, capture_output=True,
-                              text=True).stdout.strip()
+        shutil.copy2(index, env["GIT_INDEX_FILE"])  # with its time, by which git tells what changed since
+        git(repo, "add", "-A", env=env)
+        return git(repo, "write-tree", env=env).decode().strip()
 
 
 def files(repo, rev):
-    return subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", rev], check=True, capture_output=True,
-                          text=True).stdout.split()
+    return [os.fsdecode(name) for name in git(repo, "ls-tree", "-r", "-z", "--name-only", rev).split(b"\0") if name]
 
 
 with tempfile.TemporaryDirectory() as repo:
-    git = ["git", "-C", repo, "-c", "user.name=x", "-c", "user.email=x@example.invalid"]
-    subprocess.run([*git, "init", "-q"], check=True)
+    git(repo, "init", "-q")
+    Path(repo, ".gitignore").write_text("*.log\n")
     Path(repo, "old.py").write_text("")
-    subprocess.run([*git, "add", "old.py"], check=True)
-    subprocess.run([*git, "commit", "-qm", "one"], check=True)
-    Path(repo, "new.py").write_text("")  # the file the next commit adds
-    print("HEAD:", files(repo, "HEAD"))                      # ['old.py']: a check of HEAD never sees new.py
-    print("next:", files(repo, next_commit_tree(repo)))      # ['new.py', 'old.py']
-    print("index untouched:", subprocess.run([*git, "status", "--short"], capture_output=True, text=True).stdout.split())
+    git(repo, "add", ".gitignore", "old.py")
+    git(repo, "-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit", "-qm", "one")
+    for name in ("new.py", "my key.pem", "cl\u00e9.pem", "forced.log", "ignored.log"):  # the next commit's files
+        Path(repo, name).write_text("")
+    git(repo, "add", "-f", "forced.log")
+    before = git(repo, "status", "--short", "-z")
+    assert files(repo, "HEAD") == [".gitignore", "old.py"]  # a check of HEAD sees none of them
+    got = files(repo, next_commit_tree(repo))
+    assert got == [".gitignore", "cl\u00e9.pem", "forced.log", "my key.pem", "new.py", "old.py"], got
+    assert git(repo, "status", "--short", "-z") == before  # the real index is untouched
 ```
 
 ## A Bus error in a test that maps a file means a full disk or quota, often `/tmp`: look at the free space before the code, and reserve a mapped file with `posix_fallocate`
@@ -1170,7 +1181,7 @@ m[0] = 1
 
 def mapped(path, size):
     """A writable map whose space is reserved: a full disk raises OSError here, not SIGBUS later."""
-    fd = os.open(path, os.O_RDWR | os.O_CREAT)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)  # without a mode os.open makes it 0777 less the umask
     try:
         os.posix_fallocate(fd, 0, size)
         return mmap.mmap(fd, size)
@@ -1184,6 +1195,7 @@ with tempfile.TemporaryDirectory() as d:
     m = mapped(os.path.join(d, "good"), 8192)
     m[0] = 1
     m.close()
+    assert os.stat(os.path.join(d, "good")).st_mode & 0o777 == 0o600
 ```
 
 ## A reference read through the reader under test agrees with its bug: read the expected values another way

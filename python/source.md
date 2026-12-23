@@ -259,3 +259,56 @@ wanted = {'bob'}
 assert 'bob' in wanted
 assert builtins.any(word == 'bob' for word in ['alice', 'bob'])
 ```
+
+## Take flags from both ends of a chat command: `getopt.getopt` and Limnoria's `getopts` stop at the first plain word
+
+**Applies:** python · **Seen on:** limnoria-git 2026.10.18 on Python 3.14 · **Recorded cases:** 1
+
+`getopt.getopt` ends its options at the first argument that is not one; every flag after it
+is returned as text, with no error. Limnoria's `getopts` converter calls it. People type a
+chat command's flags last ("... --web"), so parse free text yourself: take the known flags
+off both ends of the word list and leave the middle alone. `getopt.gnu_getopt` is no way out
+for free text: it takes a flag's word from mid-sentence and fails on any unknown word with a
+dash. Test the command the way people type it, not the way its help line prints it.
+
+```python
+import getopt
+
+words = 'who directed Ran? --web'.split()
+assert getopt.getopt(words, '', ['web']) == ([], words)  # no error, no flag
+
+FLAGS = {'--web', '--think'}
+
+
+def split(words: list[str]) -> tuple[set[str], str]:
+    found, first, last = set(), 0, len(words)
+    while first < last and words[first] in FLAGS:
+        found.add(words[first])
+        first += 1
+    while last > first and words[last - 1] in FLAGS:
+        last -= 1
+        found.add(words[last])
+    return found, ' '.join(words[first:last])
+
+
+assert split(words) == ({'--web'}, 'who directed Ran?')
+assert split('what does --web do?'.split()) == (set(), 'what does --web do?')
+```
+
+## Make a path from the command line absolute before using its name: `Path(".").name` is empty
+
+**Applies:** python · **Seen on:** Arch's Python 3.14.10 · **Caught by:** walking the built package by hand, from inside the directory · **Recorded cases:** 1
+
+A program that names its output after a directory it was given reads `path.name`. For `.` that
+is the empty string, for `..` it is `..`, and neither fails: the empty name goes on into the
+output paths. `out / f"{name}/page.html"` is then `/page.html`, because a second absolute part
+replaces the first. Call `.absolute()` where the argument is parsed. It keeps a symlink's own
+name; `.resolve()` replaces it with the target's.
+
+```python
+from pathlib import Path
+
+assert Path(".").name == ""
+assert Path("/srv/out") / "/page.html" == Path("/page.html")   # what an empty name leads to
+assert Path(".").absolute().name == Path.cwd().name
+```

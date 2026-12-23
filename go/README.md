@@ -1,4 +1,4 @@
-# Go: 72 lessons
+# Go: 75 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -25,7 +25,7 @@ Written by a script from private notes; never edited here.
 
 ## Files
 
-- [A file that holds a secret is created 0600, and a rewrite chmods it: `os.WriteFile` keeps an old file's mode](files.md#a-file-that-holds-a-secret-is-created-0600-and-a-rewrite-chmods-it-oswritefile-keeps-an-old-files-mode)
+- [A file that holds a secret is created 0600, and a rewrite renames a new 0600 file over it: `os.WriteFile` keeps an old file's mode](files.md#a-file-that-holds-a-secret-is-created-0600-and-a-rewrite-renames-a-new-0600-file-over-it-oswritefile-keeps-an-old-files-mode)
 - [Limit what an archive entry unpacks to, and hold a big one's place until its bytes are stored: a limit on the read alone leaves the queue behind it full](files.md#limit-what-an-archive-entry-unpacks-to-and-hold-a-big-ones-place-until-its-bytes-are-stored-a-limit-on-the-read-alone-leaves-the-queue-behind-it-full)
 
 ## Formats
@@ -57,6 +57,8 @@ Written by a script from private notes; never edited here.
 
 - [One library, different rules per operation: test each call you make on each input class](modules.md#one-library-different-rules-per-operation-test-each-call-you-make-on-each-input-class)
 - [Escape the path in an SQLite file URI: a hash or question mark in it opens another file](modules.md#escape-the-path-in-an-sqlite-file-uri-a-hash-or-question-mark-in-it-opens-another-file)
+- [Write a pair's anti-join as NOT EXISTS: SQLite answers (a, b) NOT IN (a list) by walking the whole list for each row](modules.md#write-a-pairs-anti-join-as-not-exists-sqlite-answers-a-b-not-in-a-list-by-walking-the-whole-list-for-each-row)
+- [Put a plus before a column that only filters: SQLite takes a sparse index on it and walks every row that has a value](modules.md#put-a-plus-before-a-column-that-only-filters-sqlite-takes-a-sparse-index-on-it-and-walks-every-row-that-has-a-value)
 - [Write UNION ALL inside an IN list: since SQLite 3.53 a UNION sorts and merges its arms](modules.md#write-union-all-inside-an-in-list-since-sqlite-353-a-union-sorts-and-merges-its-arms)
 - [Name the index for a newest-N query: SQLite 3.53 can sort the whole table for ORDER BY id DESC LIMIT ?](modules.md#name-the-index-for-a-newest-n-query-sqlite-353-can-sort-the-whole-table-for-order-by-id-desc-limit-)
 - [Fill every index a benchmark copy's real data fills: SQLite 3.53 writes a stat row for an empty partial index, 3.45 none](modules.md#fill-every-index-a-benchmark-copys-real-data-fills-sqlite-353-writes-a-stat-row-for-an-empty-partial-index-345-none)
@@ -69,6 +71,7 @@ Written by a script from private notes; never edited here.
 - [Read a batch before its SQLite transaction opens: a writer that reads files with the lock held starves every other process's writes](modules.md#read-a-batch-before-its-sqlite-transaction-opens-a-writer-that-reads-files-with-the-lock-held-starves-every-other-processs-writes)
 - [Put a JSON id list first with CROSS JOIN: with statistics SQLite can walk the whole list once per row of the big table](modules.md#put-a-json-id-list-first-with-cross-join-with-statistics-sqlite-can-walk-the-whole-list-once-per-row-of-the-big-table)
 - [Triggers that keep rows equal start each other: every insert in them takes OR IGNORE](modules.md#triggers-that-keep-rows-equal-start-each-other-every-insert-in-them-takes-or-ignore)
+- [Count from the index alone: ask the column it lacks as a list of the ids that are out](modules.md#count-from-the-index-alone-ask-the-column-it-lacks-as-a-list-of-the-ids-that-are-out)
 
 ## Processes
 
@@ -98,7 +101,7 @@ Written by a script from private notes; never edited here.
 
 - [A probe never throws its errors away: denied is not absent](remote-shell.md#a-probe-never-throws-its-errors-away-denied-is-not-absent)
 - [Test generated shell by running it under `sh` with a fake command, not with canned replies](remote-shell.md#test-generated-shell-by-running-it-under-sh-with-a-fake-command-not-with-canned-replies)
-- [`mkdir -p` through sudo leaves every new parent root-owned: chown the new subtree](remote-shell.md#mkdir--p-through-sudo-leaves-every-new-parent-root-owned-chown-the-new-subtree)
+- [`mkdir -p` through sudo leaves every new parent root-owned: make the directories as the file's user, a root chown follows the user's links](remote-shell.md#mkdir--p-through-sudo-leaves-every-new-parent-root-owned-make-the-directories-as-the-files-user-a-root-chown-follows-the-users-links)
 - [`reset-failed` before restarting a unit: past its start limit a restart is refused](remote-shell.md#reset-failed-before-restarting-a-unit-past-its-start-limit-a-restart-is-refused)
 - [A step that changes two things does the one that can fail first, and its read checks both](remote-shell.md#a-step-that-changes-two-things-does-the-one-that-can-fail-first-and-its-read-checks-both)
 - [A failed command's reason can be on stdout: never report its stderr alone](remote-shell.md#a-failed-commands-reason-can-be-on-stdout-never-report-its-stderr-alone)

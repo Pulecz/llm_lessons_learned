@@ -173,7 +173,9 @@ a table cell are read as markup too. `<pre>` is literal. A tool that rewrites
 wikitext into HTML for pandoc (ArchWiki's `{{ic|...}}` templates, which pandoc
 drops) must HTML-escape the code text and then write `[ ] { } ' |` as numeric
 entities; pandoc decodes them back to plain text. Text placed in `<pre>` goes in
-as is: there, escaping would show the entities.
+as is: there, escaping would show the entities. So a literal `</pre>` in the text
+cannot be escaped: it ends the block, and what follows is markup, a
+`<b onclick=...>` or a `javascript:` link too. Refuse such a text.
 
 ```sh
 printf '%s\n' 'Run <code>[[ -f x ]]</code> now.' | pandoc --from=mediawiki --to=html
@@ -182,6 +184,7 @@ printf '%s\n' 'Run <code>&#91;&#91; -f x &#93;&#93;</code> now.' | pandoc --from
 
 ```python
 import html
+import re
 
 CODE_ESCAPES = str.maketrans({"[": "&#91;", "]": "&#93;", "{": "&#123;", "}": "&#125;",
                               "'": "&#39;", "|": "&#124;"})
@@ -192,8 +195,22 @@ def code(text: str) -> str:
     return "<code>" + html.escape(text, quote=False).translate(CODE_ESCAPES) + "</code>"
 
 
+def pre(text: str) -> str:
+    """Text for the same reader as a block, as typed."""
+    if re.search(r"</pre\b", text, re.IGNORECASE):  # </PRE>, </pre > and </pre/> end it too
+        raise ValueError("the text holds a </pre>, which would end the block")
+    return f"<pre>{text}</pre>"
+
+
 assert code("[[ -f x ]] && a|b") == (
     "<code>&#91;&#91; -f x &#93;&#93; &amp;&amp; a&#124;b</code>")
+assert pre("[[ -f x ]] <b>") == "<pre>[[ -f x ]] <b></pre>"
+for end in ("</pre>", "</PRE>", "</pre >", "</pre/>"):
+    try:
+        pre(f'a{end}<b onclick="x">b</b>')
+    except ValueError:
+        continue
+    raise AssertionError(end)
 ```
 
 ## A pandoc PDF of text with Unicode in code needs lualatex, a font fallback and fvextra: pdflatex's listings stops on UTF-8, lualatex's `\lstinline` on any non-ASCII character
@@ -217,20 +234,30 @@ bad", which points at the font package. The log says what is missing: "module
 'luaotfload-main' not found". Check `kpsewhich luaotfload-main.lua` before the
 run, and name the package.
 
+pandoc's markdown hands TeX in the page to the engine: `\directlua{...}`, a
+`{=latex}` span and what stands in `$...$` all ran Lua in the build, which can
+write files. For a page someone else wrote, read it with
+`--from=markdown-raw_tex-raw_attribute-tex_math_dollars`; `-raw_tex` alone leaves
+the other two. Math is then plain text. A picture is still read from any path the
+page names.
+
 ```sh
 # BAD: stops on the ellipsis in inline code
 pandoc in.md -o out.pdf --pdf-engine=lualatex --syntax-highlighting=idiomatic
 ```
 
 The repro builds without a warning: the inline `…` is in Latin Modern, the box
-drawing comes from DejaVu Sans Mono, and the long line wraps.
+drawing comes from DejaVu Sans Mono, and the long line wraps. The TeX in the last
+line is printed; without the `--from` it ends the engine and there is no PDF.
 
 ```sh
 d=$(mktemp -d) && cd "$d" || exit 1
-printf '%s\n' 'Inline `usr/src/debug/…` and a tree:' '' '    ├── keys' '    └── PKGBUILD' > in.md
+printf '%s\n' 'Inline `usr/src/debug/…` and a tree:' '' '    ├── keys' '    └── PKGBUILD' '' \
+  '\directlua{os.exit(3)} `\directlua{os.exit(3)}`{=latex} $\directlua{os.exit(3)}$' > in.md
 printf '%s\n' '\usepackage{fvextra}' \
   '\RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere,frame=single}' > h.tex
-pandoc in.md -o out.pdf --pdf-engine=lualatex --syntax-highlighting=none -H h.tex \
+pandoc in.md -o out.pdf --from=markdown-raw_tex-raw_attribute-tex_math_dollars \
+  --pdf-engine=lualatex --syntax-highlighting=none -H h.tex \
   -V mainfont='Latin Modern Roman' -V monofont='Latin Modern Mono' \
   -V 'mainfontfallback=DejaVu Serif:mode=node;' -V 'monofontfallback=DejaVu Sans Mono:mode=node;'
 ```

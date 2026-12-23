@@ -157,20 +157,39 @@ absolute. Any client-influenced string used as a path component is arbitrary
 file read/write/delete until proven otherwise. Sanitize at the sink with an
 **allowlist** of bytes: a blocklist (`/`, `\`, `..`) misses what you didn't
 think of (Windows drive prefixes and reserved names, NUL, case-insensitive
-collisions). If every name must get a file, hex-encode it instead of
+collisions). Bytes alone let two of these through, `con` and `Room` beside
+`room`: refuse them too. If every name must get a file, hex-encode it instead of
 filtering; that is collision-free and has no filesystem semantics.
 
 ```rust
 // GOOD: allowlist; one safe component or nothing
-/// A single safe file stem, or None (that room gets no state file).
+/// A single safe file stem, or None (that room gets no state file). Upper case is refused, not
+/// lowered: `Room` and `room` must never share a file, and on a disk that ignores case they do.
 fn safe_state_stem(room: &str) -> Option<&str> {
+    // Windows opens a device for these, `nul.txt` included, and drops a dot at the end.
+    let device = room.split('.').next().unwrap_or(room);
+    let port = device.strip_prefix("com").or_else(|| device.strip_prefix("lpt"));
+    let reserved = matches!(device, "con" | "prn" | "aux" | "nul")
+        || port.is_some_and(|n| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit()));
     let ok = !room.is_empty()
         && room.len() <= 128
         && !room.starts_with('.')
+        && !room.ends_with('.')
+        && !reserved
         && room
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'));
     ok.then_some(room)
+}
+
+#[test]
+fn a_stem_is_one_file_on_every_system() {
+    for name in ["", "../x", "a/b", ".x", "x.", "CON", "con", "nul.txt", "com1", "Room"] {
+        assert_eq!(safe_state_stem(name), None, "{name}");
+    }
+    for name in ["room", "movie-night_2", "console", "com10", "v1.2"] {
+        assert_eq!(safe_state_stem(name), Some(name));
+    }
 }
 ```
 
@@ -274,7 +293,8 @@ program you run as an option, not as a file, wherever you put it in an argument 
 menu macro expanded into a shell line. File names come from whoever made the files. End the
 options with `--` before the first name when the program supports it, and where you cannot
 (a user's own command template, a program without `--`), expand a relative name that starts
-with `-` as `./<name>`.
+with `-` as `./<name>`. Both end the options and nothing else: in a line a shell reads, the
+name is quoted as well, or `a;id` runs `id`.
 
 ```rust
 use std::path::{Path, PathBuf};
@@ -287,9 +307,28 @@ fn tar_command(out: &Path, names: &[PathBuf]) -> Command {
     tar
 }
 
-/// A name for a shell template that has no `--`: a leading `-` becomes `./-`.
-fn safe_relative(name: &str) -> String {
-    if name.starts_with('-') { format!("./{name}") } else { name.to_owned() }
+/// A name as one word of a shell template that has no `--`: a leading `-` becomes `./-`, and the
+/// quotes keep `;`, `$` and spaces inside the name. They are those of `single_quoted` in the
+/// lesson on quoting a name for a shell. The template puts none of its own around the word.
+fn shell_word(name: &str) -> String {
+    let mut word = String::from(if name.starts_with('-') { "'./" } else { "'" });
+    for c in name.chars() {
+        match c {
+            '\'' => word.push_str(r"'\''"),
+            '\\' => word.push_str(r"'\\'"),
+            c => word.push(c),
+        }
+    }
+    word + "'"
+}
+
+#[test]
+fn a_name_is_one_word_and_no_option() {
+    for (name, word) in [("-rf", "./-rf"), ("a;id", "a;id"), ("it's $HOME", "it's $HOME")] {
+        let line = format!("printf '%s|' {}", shell_word(name));
+        let out = Command::new("sh").args(["-c", &line]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{word}|"));
+    }
 }
 ```
 
@@ -628,7 +667,11 @@ taken. The extractor does not write the names the listing shows: bsdtar takes a 
 member stored as `/.bashrc` lists as a folder `/` and lands as `./.bashrc` over the file already there. Correcting the
 listing for each such rule chases another program's code. Unpack into a new empty folder made in the target's own
 filesystem, look at what is in it, then rename the one entry out when its name is free, or keep the folder under a free
-name. Nothing can be written over, and a failed run leaves one folder to remove.
+name. A failed run leaves one folder to remove, and nothing is written over as long as two things hold. The extractor
+stays in its folder: it refuses `..`, takes a leading `/` off, and does not write through a link the archive made.
+bsdtar 3.8.11 and GNU tar 1.35 passed all three, and wrote outside with `-P`; so did Python's `tarfile` with
+`filter="fully_trusted"`. And the last rename itself fails on a taken name (`renameat2` with `RENAME_NOREPLACE`): between
+a look and a plain rename another program can take it.
 
 ## `base.join(name)` with an absolute `name` is `name`: a copy's target becomes its source
 
@@ -694,3 +737,15 @@ pub fn scan(
 
 The filter is the risk: a word the pattern misses is never asked about, and nothing says so. Keep the old program's output on
 real data and compare line by line, then plant a fault in each part and see a test fail.
+
+## A downloaded file's name comes from the service's record of that file, never from its URL's last segment
+
+**Applies:** general · **Recorded cases:** 1
+
+A download client that names a file after the last path segment of its download URL trusts a detail the service never
+promised. A CDN can change its paths: one that served `/files/Mod-1-2.zip` can serve `/files/<uuid>` the next month,
+and every file from then on lands with no name and no extension. Whatever reads the name later (an importer taking it
+as the archive's or the mod's name) carries the UUID along. When the service describes the file in an API (a file list
+with each file's name), take the name from there by the file's id and check it as untrusted input: not empty, not
+hidden, no folder separator or control character, a length limit. The URL's segment is the fallback only when the
+service names nothing. Test with a location that ends in a bare id, not only with the shape recorded years ago.

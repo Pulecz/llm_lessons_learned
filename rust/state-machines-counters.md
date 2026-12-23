@@ -463,8 +463,8 @@ A rule of the form "X may take Y's place only if X is new" ("new" meaning it was
 be answered from the previous look's set alone. That set answers "new since the last look". After one more look,
 everything that arrived with the departure is in it, and a decision still pending is decided wrong. Keep, per
 item, when it was first and last seen, and compare those: X qualifies when its first sighting is later than Y's
-last. Let an unknown item count as seen now on both sides, so the comparison is strictly later and an unknown
-never qualifies.
+last. Without a sighting of both the answer is no: an unknown X counted as "seen now" would qualify as soon as Y
+has left.
 
 ```rust
 use std::collections::HashMap;
@@ -476,11 +476,13 @@ struct Seen {
     last: u64,
 }
 
-/// `target` may take `item`'s values only if it was first seen after `item` was last seen. An
-/// unknown path counts as seen `now` on both sides, so an unknown never qualifies.
-fn arrived_after(seen: &HashMap<&str, Seen>, item: &str, target: &str, now: u64) -> bool {
-    let left = seen.get(item).map_or(now, |s| s.last);
-    seen.get(target).map_or(now, |s| s.first) > left
+/// `target` may take `item`'s values only if it was first seen after `item` was last seen. A path
+/// without a sighting never qualifies, on either side: write the present look into `seen` first.
+fn arrived_after(seen: &HashMap<&str, Seen>, item: &str, target: &str) -> bool {
+    match (seen.get(item), seen.get(target)) {
+        (Some(item), Some(target)) => target.first > item.last,
+        _ => false,
+    }
 }
 
 #[test]
@@ -489,9 +491,10 @@ fn an_arrival_stays_an_arrival_at_later_passes() {
     seen.insert("old/b", Seen { first: 1, last: 5 }); // left after the pass at 5
     seen.insert("new/b", Seen { first: 7, last: 12 }); // arrived at 7, still there at 12
     seen.insert("copy/b", Seen { first: 1, last: 12 }); // there all along
-    assert!(arrived_after(&seen, "old/b", "new/b", 12), "still new relative to b's departure");
-    assert!(!arrived_after(&seen, "old/b", "copy/b", 12), "the old copy never qualifies");
-    assert!(!arrived_after(&seen, "never/seen", "new/b", 12), "an unknown item: no follow");
+    assert!(arrived_after(&seen, "old/b", "new/b"), "still new relative to b's departure");
+    assert!(!arrived_after(&seen, "old/b", "copy/b"), "the old copy never qualifies");
+    assert!(!arrived_after(&seen, "never/seen", "new/b"), "an unknown item: no follow");
+    assert!(!arrived_after(&seen, "old/b", "never/seen"), "an unknown target: no follow");
 }
 ```
 
@@ -806,3 +809,64 @@ The dangerous half is at the run. When the rename fails, the path `c` may belong
 gives that one the mode. "Is it still what the plan saw?" does not catch it: two photos have the same mode. So the
 runner remembers each target that was not given out, and leaves every later step at or below it alone, with a line in
 the report. Test plans both ways and twice (do, undo, redo, undo), and once with a name taken in between.
+
+## "No progress" is measured against the best so far, never against the last look: jitter restarts the count for ever
+
+**Applies:** general · **Recorded cases:** 2
+
+A watchdog counts looks without progress and acts at a limit. If progress means "better than at the last look", any
+value that goes back and forth is progress on every second look: the count starts again each time and the limit is
+never reached. A thing that is shoved about, a queue that drains by one and fills by one, a download that stalls and
+retries all look alive. Keep the best value so far, and count a look as progress only when it beats that by a step that
+matters. Choose the step from the slowest honest progress there is, and test that this slowest case never trips it.
+Slow progress adds up, because the best value moves only when a whole step has been made.
+
+The best belongs to one goal. A new goal starts a new best, set back in the same place that stores the goal; else the
+new way is judged by how near the thing once came to the old end, and a longer way reads as stuck from its first tick.
+Whatever says "still the same goal" has to cover all of it, a counter raised at each change or a hash over everything;
+length, first and last element are equal for two different routes sooner or later.
+
+```rust
+/// Distance still to go, looked at once per tick.
+pub struct Watchdog {
+    best: Option<i64>,
+    idle_looks: u32,
+}
+
+impl Watchdog {
+    const LIMIT: u32 = 30;
+    /// A third of what the slowest honest walker covers in LIMIT looks.
+    const STEP: i64 = 32;
+
+    pub const fn new() -> Self {
+        Self { best: None, idle_looks: 0 }
+    }
+
+    /// True when nothing real has happened for LIMIT looks.
+    pub fn look(&mut self, left: i64) -> bool {
+        // BAD would be `left < self.last`, with `self.last = left` on every look.
+        if self.best.is_none_or(|best| left + Self::STEP <= best) {
+            self.best = Some(left);
+            self.idle_looks = 0;
+        } else {
+            self.idle_looks += 1;
+        }
+        self.idle_looks >= Self::LIMIT
+    }
+}
+
+impl Default for Watchdog {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[test]
+fn jitter_is_not_progress_and_slow_progress_is() {
+    let mut shoved = Watchdog::new();
+    assert!((0..100).any(|k| shoved.look(1000 + if k % 2 == 0 { 5 } else { -5 })));
+
+    let mut slow = Watchdog::new();
+    assert!((0..300).all(|k| !slow.look(1000 - 3 * k)));
+}
+```

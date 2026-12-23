@@ -1,4 +1,4 @@
-# Desktop user interfaces: 89 lessons
+# Desktop user interfaces: 91 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -82,6 +82,7 @@ Written by a script from private notes; never edited here.
 - [Chrome does not move under the pointer](lists.md#chrome-does-not-move-under-the-pointer)
 - [A header spans exactly what its rows span](lists.md#a-header-spans-exactly-what-its-rows-span)
 - [An automatic scroll yields to the user](lists.md#an-automatic-scroll-yields-to-the-user)
+- [A list that makes its rows on demand is checked at its lowest row, and by how many rows it made](lists.md#a-list-that-makes-its-rows-on-demand-is-checked-at-its-lowest-row-and-by-how-many-rows-it-made)
 
 ## Look and style
 
@@ -112,6 +113,7 @@ Written by a script from private notes; never edited here.
 - [Two windows are placed one after the other: floating the first makes the compositor stretch the second](testing.md#two-windows-are-placed-one-after-the-other-floating-the-first-makes-the-compositor-stretch-the-second)
 - [A command is checked by what the next key would hit: the selection it leaves, seen in the real window](testing.md#a-command-is-checked-by-what-the-next-key-would-hit-the-selection-it-leaves-seen-in-the-real-window)
 - [A wait that runs out says so, also when the check after it passes](testing.md#a-wait-that-runs-out-says-so-also-when-the-check-after-it-passes)
+- [A test that closes a winit program on Windows waits for its title first: the first window of the process is not the app's](testing.md#a-test-that-closes-a-winit-program-on-windows-waits-for-its-title-first-the-first-window-of-the-process-is-not-the-apps)
 
 ## View state
 

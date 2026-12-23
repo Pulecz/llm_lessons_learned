@@ -67,6 +67,12 @@ tty, and give it back first in the restore path that quit, a hand-over to a chil
 panic hook share. Leave a redirected stderr (`2>file`) alone. Show the messages the user
 needs as notices.
 
+The log is for the user alone: what lands on stderr can name files, addresses and tokens.
+Keep it in the user's state folder (`$XDG_STATE_HOME/<app>`, else `~/.local/state/<app>`),
+never under a fixed name in `/tmp`, where another user can put a file or a link first. Open
+it with mode 0600 and `fchmod` it to 0600 too: the mode of `open` counts only for a file it
+creates, so an older 0644 log stays readable.
+
 Bound the log within the run, not only when it is opened: a library can print in a loop
 (an audio backend that logs one error per poll), and fd 2 pointed straight at a file grows
 it as fast as the disk takes it. Point fd 2 at a pipe instead; a reader thread writes the

@@ -1,4 +1,4 @@
-# Rust: 215 lessons
+# Rust: 219 lessons
 
 Written by a script from private notes; never edited here.
 
@@ -163,6 +163,7 @@ Written by a script from private notes; never edited here.
 - [Assert what must hold where the state is made, not where it is read: a broken one lives for years and stops the program somewhere else](state-machines-counters.md#assert-what-must-hold-where-the-state-is-made-not-where-it-is-read-a-broken-one-lives-for-years-and-stops-the-program-somewhere-else)
 - [An answer that starts the next job closes the old job's channel, not the new one's: compare the handle polled with the one in place](state-machines-counters.md#an-answer-that-starts-the-next-job-closes-the-old-jobs-channel-not-the-new-ones-compare-the-handle-polled-with-the-one-in-place)
 - [A plan of several steps checks each one against the world the earlier steps leave](state-machines-counters.md#a-plan-of-several-steps-checks-each-one-against-the-world-the-earlier-steps-leave)
+- ["No progress" is measured against the best so far, never against the last look: jitter restarts the count for ever](state-machines-counters.md#no-progress-is-measured-against-the-best-so-far-never-against-the-last-look-jitter-restarts-the-count-for-ever)
 
 ## Strings and input
 
@@ -184,6 +185,7 @@ Written by a script from private notes; never edited here.
 - [`base.join(name)` with an absolute `name` is `name`: a copy's target becomes its source](strings-and-input.md#basejoinname-with-an-absolute-name-is-name-a-copys-target-becomes-its-source)
 - [`$1_$2` in a regex replacement asks for a group called `1_`, and an unknown group is empty text](strings-and-input.md#1_2-in-a-regex-replacement-asks-for-a-group-called-1_-and-an-unknown-group-is-empty-text)
 - [Many words in much text: one pattern over the whole buffer finds the lines, the exact question is asked of those alone](strings-and-input.md#many-words-in-much-text-one-pattern-over-the-whole-buffer-finds-the-lines-the-exact-question-is-asked-of-those-alone)
+- [A downloaded file's name comes from the service's record of that file, never from its URL's last segment](strings-and-input.md#a-downloaded-files-name-comes-from-the-services-record-of-that-file-never-from-its-urls-last-segment)
 
 ## Terminal ui
 
@@ -217,6 +219,7 @@ Written by a script from private notes; never edited here.
 - [A speed claim is an A/B: alternate the two, repeat, count the pairs each wins](testing-and-audits.md#a-speed-claim-is-an-ab-alternate-the-two-repeat-count-the-pairs-each-wins)
 - [A cargo-fuzz run passes `-use_value_profile=1`: a multi-byte check gives plain coverage nothing to climb](testing-and-audits.md#a-cargo-fuzz-run-passes--use_value_profile1-a-multi-byte-check-gives-plain-coverage-nothing-to-climb)
 - [A fuzz target for one format feeds that format: a decoder chosen by magic bytes ignores the extension, and the corpus drifts](testing-and-audits.md#a-fuzz-target-for-one-format-feeds-that-format-a-decoder-chosen-by-magic-bytes-ignores-the-extension-and-the-corpus-drifts)
+- [A fuzz crate outside the workspace rots after a rename: the normal lint runs `cargo check` on it](testing-and-audits.md#a-fuzz-crate-outside-the-workspace-rots-after-a-rename-the-normal-lint-runs-cargo-check-on-it)
 - [A boundary test that scans paths misses a glob import: count `use super::*` as reaching everything](testing-and-audits.md#a-boundary-test-that-scans-paths-misses-a-glob-import-count-use-super-as-reaching-everything)
 - [A value answered in place of a backend's is answered on every read path: test it where the two disagree](testing-and-audits.md#a-value-answered-in-place-of-a-backends-is-answered-on-every-read-path-test-it-where-the-two-disagree)
 - [A pty expect that takes any of several words consumes up to the last match: count every match it returns](testing-and-audits.md#a-pty-expect-that-takes-any-of-several-words-consumes-up-to-the-last-match-count-every-match-it-returns)
@@ -236,6 +239,7 @@ Written by a script from private notes; never edited here.
 - [`cargo test -p <crate>` builds one member: a change of a shared type is gated with `--workspace`](testing-and-audits.md#cargo-test--p-crate-builds-one-member-a-change-of-a-shared-type-is-gated-with---workspace)
 - [A test that sets the value the code should produce tests only the reader: drive it through the writer](testing-and-audits.md#a-test-that-sets-the-value-the-code-should-produce-tests-only-the-reader-drive-it-through-the-writer)
 - [A fixture held in a `static` is never dropped: a temp dir it makes is left behind by every run](testing-and-audits.md#a-fixture-held-in-a-static-is-never-dropped-a-temp-dir-it-makes-is-left-behind-by-every-run)
+- [A test folder holding an overlay's work folder needs its own removal: `tempfile` drops the error, and `ls` hides its folders](testing-and-audits.md#a-test-folder-holding-an-overlays-work-folder-needs-its-own-removal-tempfile-drops-the-error-and-ls-hides-its-folders)
 - [A process a test starts through a launcher is ended from a log it writes itself, by the test's `Drop`](testing-and-audits.md#a-process-a-test-starts-through-a-launcher-is-ended-from-a-log-it-writes-itself-by-the-tests-drop)
 - [A live check logs which binary it ran: an installed copy of the program answers for the new build](testing-and-audits.md#a-live-check-logs-which-binary-it-ran-an-installed-copy-of-the-program-answers-for-the-new-build)
 - [A bounded fetch is not the whole set: ask the tool whether it cut something before writing "all"](testing-and-audits.md#a-bounded-fetch-is-not-the-whole-set-ask-the-tool-whether-it-cut-something-before-writing-all)

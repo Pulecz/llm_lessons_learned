@@ -104,10 +104,14 @@ input to it, and fall back to the old bound only before the first draw.
 **Applies:** terminal · **Caught by:** a drawn-screen test with real files whose names hold an ESC sequence, U+0085, U+2028, a tab and a byte that is not UTF-8: every drawn character `isprintable()`, and each row's column starts at one offset · **Recorded cases:** 1
 
 A file name (any outside text) may hold every byte but `/` and NUL. Draw it through one
-escaper: C0 and C1 controls, DEL, U+2028/U+2029 and the surrogates `os.fsdecode` makes of
-non-UTF-8 bytes become `\x1b`, `\x85`, `\u2028`, `\xff` (what `ls -b` shows). Raw, an ESC
-sequence acts on the terminal, the controls throw the column widths off, and a surrogate
-cannot be encoded at all. Machine output (JSON) keeps the real name.
+escaper: C0 and C1 controls, DEL, U+2028/U+2029, the direction controls (U+202E and its
+kind) and the surrogates `os.fsdecode` makes of non-UTF-8 bytes become `\x1b`, `\x85`,
+`\u202e`, `\xff`. Raw, an ESC sequence acts on the terminal, a newline lets a name draw a
+line of its own that reads like one of yours, U+202E can show `gpj.exe` as `exe.jpg`, the
+controls throw the column widths off, and a surrogate cannot be encoded at all. Only a
+message of several lines keeps its line breaks, and a name is escaped before it goes into
+one. Zero-width and look-alike characters pass: two names can still look the same. Machine
+output (JSON) keeps the real name.
 
 ```python
 # BAD: the name goes to the screen as it is
@@ -118,8 +122,11 @@ table.add_row(Text(path.name), "queued")
 import os
 import re
 
-# What a terminal acts on instead of drawing, or cannot encode.
-UNPRINTABLE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
+# What a terminal acts on instead of drawing, or cannot encode. \u061c, \u200e, \u200f,
+# \u202a-\u202e and \u2066-\u2069 change the direction of the text around them.
+UNPRINTABLE = re.compile(
+    "[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]"
+)
 
 
 def _escape(m: re.Match) -> str:
@@ -130,14 +137,21 @@ def _escape(m: re.Match) -> str:
 
 
 def printable(text: str) -> str:
-    """Escape what a terminal would act on; keep line breaks."""
-    return "\n".join(UNPRINTABLE.sub(_escape, line) for line in text.split("\n"))
+    """Escape what a terminal would act on, line breaks too: a name, a cell, a row."""
+    return UNPRINTABLE.sub(_escape, text)
+
+
+def printable_message(text: str) -> str:
+    """Keep line breaks; a name in the message has been through printable() before."""
+    return "\n".join(printable(line) for line in text.split("\n"))
 
 
 name = os.fsdecode(b"esc\x1b[31mred\xc2\x85\xff.mkv")
 shown = printable(name)
 assert shown == "esc\\x1b[31mred\\x85\\xff.mkv"
 assert all(c.isprintable() for c in shown)
+assert printable("a\nb\u202egpj.exe") == "a\\x0ab\\u202egpj.exe"
+assert printable_message("failed:\n" + printable("a\nb")) == "failed:\na\\x0ab"
 print(shown)
 ```
 

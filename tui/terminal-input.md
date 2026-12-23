@@ -14,7 +14,33 @@ key are the child's, so hand them over as the bytes the terminal sent. When the 
 returns, drain once more before reading again. Keys the child had not read when it ended
 are the next reader's, as a plain terminal hands them to the next program: a pty keeps
 them only while some fd still holds its slave, so keep one open for the child's life and
-read them back raw once it is reaped.
+read them back raw once it is reaped. Both ways, first drop what has the shape of a
+terminal's answer (the block below): a colour or a window title that a program asked for
+and did not read is no key, and a shell takes its text as typed. That covers what was
+queued; an answer that comes later is passed on only while the child's own question is open.
+
+```python
+import re
+
+# What a terminal sends that is no key: reports with a private mark (device, mode, kitty
+# flags, the mouse), cursor position, status and sizes, and OSC, DCS and APC strings; also
+# one cut off by the end of the read. The price: Shift+F3 as ESC[1;2R looks like a position,
+# and Alt+], Alt+P or Alt+_ like the start of a string, which takes the keys behind it along.
+ANSWER = re.compile(
+    rb"\x1b\[[<-?][0-?]*[ -/]*[@-~]?"
+    rb"|\x1b\[[0-9;]+(?:[Rnt]|\$y|\Z)"
+    rb"|\x1b[\]P_][^\x07\x1b]*(?:\x07|\x1b\\)?"
+)
+
+
+def keys_only(queued: bytes) -> bytes:
+    """All that was queued, in one piece: an answer split over two calls is not seen."""
+    return ANSWER.sub(b"", queued)
+
+
+queued = b"\x1b[24;80R\x1b]11;rgb:1818/1818/1818\x1b\\ls\x1b[1;5D\x1b[A\x1b[?62;22c\r\x1b]11;rg"
+assert keys_only(queued) == b"ls\x1b[1;5D\x1b[A\r"
+```
 
 ## The wait and the parser look at the same buffer
 
