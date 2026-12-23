@@ -45,10 +45,7 @@ one marked `BAD`. A link to another lesson becomes plain text when that lesson i
 | documents | the root, `docs/`, `.github/` | KEEP | written by hand |
 
 ## Open questions ledger (LIVING)
-- Q-1 (OPEN, 2026-12-22): the examples are there to be copied, and GPL-3.0-or-later covers them too. A careful reader will ask
-  whether a few copied lines bind the program they go into. Options: leave it as it is; or allow the code blocks under terms
-  without conditions (such as 0BSD) while the text stays GPL-3.0-or-later. The first keeps some readers away; the second gives
-  up the claim on the code. For the owner to rule before the first push.
+- Q-1 (ruled 2026-12-23): may the examples be copied into any program? Yes: D-008.
 
 ## Decisions ledger (LIVING, append only)
 | id | date | decision (one line) | section | from |
@@ -56,10 +53,11 @@ one marked `BAD`. A link to another lesson becomes plain text when that lesson i
 | D-001 | 2026-12-22 | One public repo for all eight sets of notes, not one each: a reader clones once. Against: who needs Go alone gets the rest too | 1, 6 | owner 2026-12-22 |
 | D-002 | 2026-12-22 | A lesson goes out as rule, reason, code and the number of recorded cases. The stories stay private. Against: a story is what makes a rule believable, and a number stands in its place | 4, 5 | owner 2026-12-22 |
 | D-003 | 2026-12-22 | The lesson folders and `INDEX.md` are written by a script in the owner's private standard repo and never edited here; a change is proposed in an issue or a pull request and made in the notes first. A lesson that still names something private after its story is gone is held back whole: 93 of 862 on the first day. Every new text is read before its commit. Against: a pull request here cannot be merged as it is | 3, 5 | owner 2026-12-22 |
-| D-004 | 2026-12-22 | GPL-3.0-or-later, as every public repo of the owner. How the examples may be used: Q-1 | - | owner 2026-12-22 |
+| D-004 | 2026-12-22 | GPL-3.0-or-later, as every public repo of the owner. The code blocks in the lessons: D-008 | - | owner 2026-12-22 |
 | D-005 | 2026-12-22 | Home is https://git.pulec.foo, GitHub holds a mirror | - | owner 2026-12-22 |
 | D-006 | 2026-12-22 | Lesson text keeps its characters: the separator between the facts, box drawing and accents in examples about width and encoding. The documents of the root stay ASCII | 5 | the script's output |
 | D-007 | 2026-12-22 | No AUR package: documents, cloned beside the projects that use them | 2 | owner 2026-12-22, ruled for the standard's public repo |
+| D-008 | 2026-12-23 | The fenced code blocks in the lesson files are 0BSD (`LICENSE-examples`), free to copy with no condition; the text and the scripts stay GPL-3.0-or-later (narrows D-004). A block that names another origin keeps that origin's licence. Against: a closed program may take every example and give nothing back, and what is given away once cannot be taken back | - | owner 2026-12-23 |
 
 ## Conventions
 Commits carry a reason and a tier; decisions cite D-nnn; bare `make` prints help.

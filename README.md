@@ -67,6 +67,9 @@ well with this list.
 | frameworks such as React, Next.js, Angular | no | [awesome-cursorrules](https://github.com/PatrickJS/awesome-cursorrules) |
 
 ## Licence
-GPL-3.0-or-later (`LICENSE`). Copyright (C) 2026 pulec. This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the
-License, or (at your option) any later version. It is distributed WITHOUT ANY WARRANTY.
+**The code blocks in the lessons are free to copy, with no condition and no credit needed: 0BSD (`LICENSE-examples`).** A block
+that names another origin keeps that origin's licence.
+
+The text and the scripts are GPL-3.0-or-later (`LICENSE`). Copyright (C) 2026 pulec. This program is free
+software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT ANY WARRANTY.

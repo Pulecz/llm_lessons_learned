@@ -24,8 +24,8 @@ script from private notes (`DESIGN.md` D-003): a change there is made in the not
 your name in its commit. So for a lesson an issue does the same as a PR, with less work for you. For the other files a PR has:
 1. The issue: `Fixes #NN`, and why this fix.
 2. How it was tested: code in it was run, on which version.
-3. Origin and licence: your own work or the source named, compatible with GPL-3.0-or-later; every commit signed off
-   (`git commit -s`, the Developer Certificate of Origin).
+3. Origin and licence: your own work or the source named, compatible with GPL-3.0-or-later, and with 0BSD for a code
+   block in a lesson; every commit signed off (`git commit -s`, the Developer Certificate of Origin).
 
 Nothing is merged automatically.
 
@@ -34,8 +34,8 @@ Your agent follows llm_slop_rules, like pulec's own sessions: point it at `AGENT
 and a `Co-Authored-By:` trailer naming the model.
 
 ## Carrying it on in a fork
-llm_lessons_learned is GPL-3.0-or-later, so your fork stays free. Put your own name in the credit and keep the first block's
-warning.
+The text of llm_lessons_learned is GPL-3.0-or-later, so your fork stays free; the code blocks in the lessons are 0BSD. Put your
+own name in the credit and keep the first block's warning.
 
 ## Credit
 Merged contributors are named in the README's first block (up to three) or in `AUTHORS`, read from the commit authors and the

@@ -6,8 +6,8 @@ Fixes #
 
 ## The baseline
 - [ ] How it was tested, on which version:
-- [ ] Origin and licence: my own work or the source named below, compatible with GPL-3.0-or-later; every commit signed off
-      (`git commit -s`).
+- [ ] Origin and licence: my own work or the source named below, compatible with GPL-3.0-or-later (a code block in a lesson:
+      with 0BSD); every commit signed off (`git commit -s`).
 
 ## Written with an LLM or agent?
 - [ ] No, by hand.

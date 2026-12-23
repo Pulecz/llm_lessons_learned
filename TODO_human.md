@@ -7,4 +7,4 @@ numbered steps, and what to report back. It is deleted when it is done.
 Nothing.
 
 ## Decide
-Nothing here; Q-1 is in `DESIGN.md`.
+Nothing.
