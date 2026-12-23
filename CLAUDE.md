@@ -1,6 +1,6 @@
 # CLAUDE.md - llm_lessons_learned
 
-Standard: llm_slop_rules v2.37.0 (profile: research)
+Standard: llm_slop_rules v2.38.0 (profile: research)
 
 Guidance for LLM sessions in this repo. **New session: if any `*_handoff.md` exists in the
 root (`ls *_handoff.md`; `git status` hides one a whitelist `.gitignore` ignores), take its
@@ -52,7 +52,7 @@ before the work a rule names (`grep -n 'rule:N -->' docs/rules.md` says where; o
 - **24.** Work for another repo travels as `<source>_handoff.md`, nothing else.
 - **25.** Never kill a process by name or pattern.
 - **26.** Every plan step carries an estimate in minutes, and an overrun is said, never a stop. Calibration
-  (2026-12-23, 13306 steps): a step takes a median 0.14 of its estimate, a step dominated by host commands 0.28.
+  (2026-12-23, 13396 steps): a step takes a median 0.14 of its estimate, a step dominated by host commands 0.28.
 - **27.** No first-person authorship for the owner.
 - **28.** A failure that reached a person or did damage is written down.
 - **29.** A choice offered to the owner argues against every option.
