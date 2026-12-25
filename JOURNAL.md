@@ -6,6 +6,7 @@ Runs alongside `git log`: what changed and why, in plain English, with what each
 ## Index (newest first)
 | #    | date       | title | commits | decisions |
 |------|------------|-------|---------|-----------|
+| 0005 | 2026-12-25 | The kit 2.41.0, and one place for reports | this | D-009 |
 | 0004 | 2026-12-24 | A ninth folder, `security/`, after the first push | this | D-001, D-003 |
 | 0003 | 2026-12-24 | 67 faults corrected after auditer's review | this | D-003 |
 | 0002 | 2026-12-23 | The lessons are synced before the review | this | D-003 |

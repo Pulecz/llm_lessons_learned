@@ -13,10 +13,9 @@ whole team, and every session costs money. Read this before you open anything.
 - The most useful issue says that a lesson is wrong or out of date: its title, the version you ran, and the smallest code that
   shows it.
 - A new lesson is welcome as an issue: what the agent wrote, what happened, what to write instead, and the version.
-- Report on zabagit: https://git.pulec.foo/llm_lessons_learned/issue-new.html. GitHub holds a mirror only: an issue opened
-  there is read, and one that is accepted is copied to zabagit by hand.
+- Report on GitHub: https://github.com/Pulecz/llm_lessons_learned/issues. Send a change as a pull request there.
 - One problem per issue. Written with an LLM? Say so, and check that it is true before you send it.
-- A security problem: read `SECURITY.md` first.
+- A security problem never goes into a public issue: `SECURITY.md` names the private way.
 
 ## Pull requests
 The folders `python/`, `rust/`, `go/`, `shell/`, `web/`, `tui/`, `gui/`, `godot/` and the file `INDEX.md` are written by a

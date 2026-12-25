@@ -58,6 +58,7 @@ one marked `BAD`. A link to another lesson becomes plain text when that lesson i
 | D-006 | 2026-12-22 | Lesson text keeps its characters: the separator between the facts, box drawing and accents in examples about width and encoding. The documents of the root stay ASCII | 5 | the script's output |
 | D-007 | 2026-12-22 | No AUR package: documents, cloned beside the projects that use them | 2 | owner 2026-12-22, ruled for the standard's public repo |
 | D-008 | 2026-12-23 | The fenced code blocks in the lesson files are 0BSD (`LICENSE-examples`), free to copy with no condition; the text and the scripts stay GPL-3.0-or-later (narrows D-004). A block that names another origin keeps that origin's licence. Against: a closed program may take every example and give nothing back, and what is given away once cannot be taken back | - | owner 2026-12-23 |
+| D-009 | 2026-12-25 | Every report has one place, GitHub: issues and pull requests in the open, a lesson whose advice is unsafe as a private report there. The code still goes to https://git.pulec.foo first, then to GitHub (narrows D-005). Against: without a GitHub account nobody can report. Not taken: both places with one copied into the other by hand, since nobody keeps two lists equal; the form on zabagit for unsafe lessons alone, a second place to look after | - | owner 2026-12-25 |
 
 ## Conventions
 Commits carry a reason and a tier; decisions cite D-nnn; bare `make` prints help.

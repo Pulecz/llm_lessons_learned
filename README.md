@@ -49,8 +49,9 @@ after it is what to write instead. The line under the title says:
 
 ## Tell us
 A lesson that is wrong, or out of date with a new version, is the most useful report:
-https://git.pulec.foo/llm_lessons_learned/issue-new.html. Read `CONTRIBUTING.md` first; no response time is promised. This
-repo's home is https://git.pulec.foo/llm_lessons_learned; a copy on GitHub is a mirror of it.
+https://github.com/Pulecz/llm_lessons_learned/issues. Read `CONTRIBUTING.md` first; no response time is promised. A lesson
+whose advice is unsafe goes there too, privately, as `SECURITY.md` says. This repo's home is
+https://git.pulec.foo/llm_lessons_learned; GitHub holds a copy of the code, and the issues.
 
 ## Why not a memory plugin, or a collection of rules
 Each of these was read on 2026-12-22. None is a replacement for another: a tool that records your own agent's mistakes goes
