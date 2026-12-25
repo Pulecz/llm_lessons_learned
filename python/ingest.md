@@ -247,7 +247,7 @@ lines = day.removesuffix("\n").split("\n")
 assert len(lines) == 2 and lines[0].count(ITALIC) == 2
 assert len(day.encode().splitlines()) == 2             # bytes: CR and LF only
 
-BOUNDARIES = "\n\r\x0b\x0c\x1c\x1d\x1e\x85  "
+BOUNDARIES = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
 assert all(len(f"a{c}b".splitlines()) == 2 for c in BOUNDARIES)
 assert len("a\x1fb".splitlines()) == 1                 # 0x1F, IRC underline, is none
 ```
@@ -720,7 +720,7 @@ assert refused(404) and refused(422)
 assert not any(refused(code) for code in (401, 403, 408, 429, 503, None))
 ```
 
-## A writer of a line-based file refuses what its reader splits on: flatten free text first (`str.splitlines` breaks on `\x1c` and ` ` too)
+## A writer of a line-based file refuses what its reader splits on: flatten free text first (`str.splitlines` breaks on `\x1c` and `\u2028` too)
 
 **Applies:** python · **Seen on:** Python 3.14 · **Recorded cases:** 1
 
@@ -731,7 +731,7 @@ page) breaks that silently on write and loudly on every later read, so the job
 cannot resume past it. Flatten such text before it is written
 (`" ".join(text.split())`, with a length cap), and make the line builder refuse
 any field holding whitespace other than a space: `str.splitlines()` breaks on
-`\v`, `\f`, `\x1c` to `\x1e`, `\x85`, ` ` and ` ` as well as `\r` and
+`\v`, `\f`, `\x1c` to `\x1e`, `\x85`, `\u2028` and `\u2029` as well as `\r` and
 `\n`, and all of them are `str.isspace()`.
 
 ```python
@@ -756,7 +756,7 @@ def tsv_line(*fields: str) -> str:
 page = "<html>\r\n<head><title>429 Too Many Requests</title></head>\r\n</html>\r\n"
 line = tsv_line("tt0000001", "unresolved", one_line(page))
 assert len(line.splitlines()) == 1 and line.count("\t") == 2
-assert len("a b".splitlines()) == 2 and "a b".isspace() is False
+assert len("a\u2028b".splitlines()) == 2 and "a\u2028b".isspace() is False
 try:
     tsv_line("a\x1cb")
 except ValueError:
