@@ -1,6 +1,6 @@
 # CLAUDE.md - llm_lessons_learned
 
-Standard: llm_slop_rules v2.38.0 (profile: research)
+Standard: llm_slop_rules v2.41.0 (profile: research)
 
 Guidance for LLM sessions in this repo. **New session: if any `*_handoff.md` exists in the
 root (`ls *_handoff.md`; `git status` hides one a whitelist `.gitignore` ignores), take its
@@ -12,8 +12,8 @@ read `DESIGN.md` sections 1-3 and the open questions ledger, `JOURNAL.md` (newes
 ## Project
 What coding agents got wrong, as rules with their reason and code, for eight kinds of code; the public copy of the owner's
 private notes. For anyone who has an agent write code. Never a course, a style guide, a program or a plugin.
-**Status (2026-12-24):** the first version is written, its examples free to copy (D-008), the lessons corrected after auditer's review (0003); the push
-waits on the next kit (T-006) and auditer's stamp (T-002).
+**Status (2026-12-25):** the first version is written, its examples free to copy (D-008), the lessons corrected after auditer's review (0003); the push
+waits on the look at the new kit (T-006) and auditer's stamp (T-002).
 
 ## Self-test (before the first edit of a session)
 Answer from the docs, not from memory; a miss means re-read, not edit.
@@ -52,7 +52,7 @@ before the work a rule names (`grep -n 'rule:N -->' docs/rules.md` says where; o
 - **24.** Work for another repo travels as `<source>_handoff.md`, nothing else.
 - **25.** Never kill a process by name or pattern.
 - **26.** Every plan step carries an estimate in minutes, and an overrun is said, never a stop. Calibration
-  (2026-12-23, 13396 steps): a step takes a median 0.14 of its estimate, a step dominated by host commands 0.28.
+  (2026-12-25, claude-opus-5-6, 1506 steps): a step takes a median 0.40 of its estimate, a step dominated by host commands 0.80.
 - **27.** No first-person authorship for the owner.
 - **28.** A failure that reached a person or did damage is written down.
 - **29.** A choice offered to the owner argues against every option.
