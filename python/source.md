@@ -302,13 +302,33 @@ assert split('what does --web do?'.split()) == (set(), 'what does --web do?')
 A program that names its output after a directory it was given reads `path.name`. For `.` that
 is the empty string, for `..` it is `..`, and neither fails: the empty name goes on into the
 output paths. `out / f"{name}/page.html"` is then `/page.html`, because a second absolute part
-replaces the first. Call `.absolute()` where the argument is parsed. It keeps a symlink's own
-name; `.resolve()` replaces it with the target's.
+replaces the first; with `..` it is a page beside `out`. Call `os.path.abspath` where the
+argument is parsed. It takes `..` out and keeps a symlink's own name: `Path.absolute()` leaves
+`..` in, and `.resolve()` puts the target's name in place of the link's. `a/link/..` then means
+`a`, not the folder above the link's target. `/` has no name even so: refuse an empty one.
 
 ```python
+import os
 from pathlib import Path
+
+
+def named(argument: str) -> Path:
+    """The directory of a command-line argument, absolute and with a name of its own."""
+    path = Path(os.path.abspath(argument))
+    if not path.name:
+        raise ValueError(f"{argument!r} has no name to call the output after")
+    return path
+
 
 assert Path(".").name == ""
 assert Path("/srv/out") / "/page.html" == Path("/page.html")   # what an empty name leads to
-assert Path(".").absolute().name == Path.cwd().name
+assert Path("/srv/a/..").absolute().name == ".."               # absolute() is not enough
+assert named(".").name == Path.cwd().name
+assert named("/srv/a/..").name == "srv"
+for argument in ("/", "//", "/srv/.."):
+    try:
+        named(argument)
+    except ValueError:
+        continue
+    raise AssertionError(f"{argument} went through without a name")
 ```

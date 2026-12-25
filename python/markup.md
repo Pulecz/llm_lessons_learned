@@ -237,9 +237,10 @@ run, and name the package.
 pandoc's markdown hands TeX in the page to the engine: `\directlua{...}`, a
 `{=latex}` span and what stands in `$...$` all ran Lua in the build, which can
 write files. For a page someone else wrote, read it with
-`--from=markdown-raw_tex-raw_attribute-tex_math_dollars`; `-raw_tex` alone leaves
-the other two. Math is then plain text. A picture is still read from any path the
-page names.
+`--from=markdown-raw_tex-raw_attribute-tex_math_dollars-yaml_metadata_block`;
+`-raw_tex` alone leaves the next two. Math is then plain text. The last one is for
+a block of YAML in the page, which sets the template's variables: the class, its
+options, `header-includes`. A picture is still read from any path the page names.
 
 ```sh
 # BAD: stops on the ellipsis in inline code
@@ -248,15 +249,18 @@ pandoc in.md -o out.pdf --pdf-engine=lualatex --syntax-highlighting=idiomatic
 
 The repro builds without a warning: the inline `…` is in Latin Modern, the box
 drawing comes from DejaVu Sans Mono, and the long line wraps. The TeX in the last
-line is printed; without the `--from` it ends the engine and there is no PDF.
+line and the YAML in the first three are printed; without the `--from` the one ends
+the engine, the other asks for a class that does not exist, and there is no PDF.
 
 ```sh
 d=$(mktemp -d) && cd "$d" || exit 1
-printf '%s\n' 'Inline `usr/src/debug/…` and a tree:' '' '    ├── keys' '    └── PKGBUILD' '' \
+printf '%s\n' '---' 'documentclass: nosuchclass' '---' '' \
+  'Inline `usr/src/debug/…` and a tree:' '' '    ├── keys' '    └── PKGBUILD' '' \
   '\directlua{os.exit(3)} `\directlua{os.exit(3)}`{=latex} $\directlua{os.exit(3)}$' > in.md
 printf '%s\n' '\usepackage{fvextra}' \
   '\RecustomVerbatimEnvironment{verbatim}{Verbatim}{breaklines,breakanywhere,frame=single}' > h.tex
-pandoc in.md -o out.pdf --from=markdown-raw_tex-raw_attribute-tex_math_dollars \
+pandoc in.md -o out.pdf \
+  --from=markdown-raw_tex-raw_attribute-tex_math_dollars-yaml_metadata_block \
   --pdf-engine=lualatex --syntax-highlighting=none -H h.tex \
   -V mainfont='Latin Modern Roman' -V monofont='Latin Modern Mono' \
   -V 'mainfontfallback=DejaVu Serif:mode=node;' -V 'monofontfallback=DejaVu Sans Mono:mode=node;'

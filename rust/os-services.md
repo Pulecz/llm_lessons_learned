@@ -1531,8 +1531,12 @@ you need from the files instead: the branch is `.git/HEAD` (`ref: refs/heads/<na
 `gitdir:` file for a worktree or submodule). These files are the stranger's too: a FIFO there
 holds a plain read for good and a link to `/dev/zero` fills the memory, so open without waiting
 and read a small regular file only; and an escape sequence in the name commands the terminal that
-draws it, so refuse a name with a control character. Hardening with `-c` options is a list git
-keeps outgrowing.
+draws it, so refuse a name with a control character. The path behind `gitdir:` is the stranger's
+choice as well, and so is a link at `.git` or `HEAD`: it can lead to a dead mount or an automounter's
+folder, where even an open with `O_NONBLOCK` waits. So the whole read runs on a thread that the
+window does not wait for, in a local folder too, and the answer comes on a channel
+([how](async-tokio.md#a-helpers-answer-the-event-loop-awaits-still-holds-the-loop-take-it-on-a-channel)).
+Hardening with `-c` options is a list git keeps outgrowing.
 
 ```rust
 use std::io::Read;
@@ -1554,7 +1558,8 @@ fn read_small(path: &Path) -> Option<String> {
 }
 
 /// The current branch of the repository at `dir`, read from the files: no git
-/// process, so the repository's own config cannot run anything.
+/// process, so the repository's own config cannot run anything. A dead mount behind
+/// `gitdir:` or a link can hold it for good: call it on a thread nothing waits for.
 fn git_branch(dir: &Path) -> Option<String> {
     let dot_git = dir.join(".git");
     let git_dir = if dot_git.is_dir() {

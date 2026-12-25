@@ -22,12 +22,21 @@ jq -r '.updates.auto // "unset"' config.json
 # Example: json-bool.sh --help updates.auto prints false for a file named --help with {"updates":{"auto":false}}
 set -euo pipefail
 file=$1 path=$2
-# the path goes in as data (--arg), never into the program text; the file goes in on stdin, because jq
-# takes a file name that starts with - as an option
+# The path goes in as data (--arg), never into the program text. The file gets a folder in front, because jq
+# takes a name that starts with - as an option. It is jq that opens it, not `< "$file"`: bash makes a network
+# connection of a redirection from /dev/tcp/HOST/PORT, also when the name comes out of a variable.
+case $file in /*) ;; *) file=./$file ;; esac
 jq -r --arg path "$path" '
   ($path | split(".")) as $keys
   | getpath($keys[:-1]) as $parent
   | if ($parent | type) == "object" and ($parent | has($keys[-1]))
     then $parent[$keys[-1]] | tostring
-    else "unset" end' < "$file"
+    else "unset" end' "$file"
+```
+
+```bash
+# the case, SCRIPT: the file above. No connection is tried, so none is refused.
+if LC_ALL=C bash "$SCRIPT" /dev/tcp/127.0.0.1/1 updates.auto 2>&1 | grep -q 'Connection refused'; then
+    echo "FAIL: the file's name was dialled" >&2
+fi
 ```

@@ -40,7 +40,8 @@ owns the folder and can swap the socket. Keep the `unix:dir=` short: a socket pa
 `sun_path` (108 bytes) fails with `Socket name too long`.
 
 ```bash
-dir=$(mktemp -d /tmp/bus.XXXXXX)   # new for each run, mode 700, short; remove it after the run
+# new for each run, mode 700, short; remove it after the run. Without the exit a failed mktemp goes on with /bus.conf
+dir=$(mktemp -d /tmp/bus.XXXXXX) || exit 1
 cat > "$dir/bus.conf" <<EOF
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">

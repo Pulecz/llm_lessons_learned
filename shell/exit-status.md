@@ -21,21 +21,27 @@ smartctl -x "$1"
 # mask: bit 0, the command line did not parse; bit 1, the device did not open. Only those mean there is
 # no report. Bit 2 (a command to the disk failed, such as an optional log the disk lacks) and bits 3-7
 # (findings about the disk) come with a full report: they are data, read from the last line.
-# DEVICE is a path under /dev, anything else is refused: smartctl takes a name such as --version as an
-# option and exits 0 without a report, and it reads - as its own debug output on stdin.
+# DEVICE is a block or character device under /dev, anything else is refused: smartctl takes a name such
+# as --version as an option and exits 0 without a report, and it reads - as its own debug output on stdin.
+# A path that only begins with /dev/ can leave it by .., or be a plain file that somebody put in /dev/shm.
 smart_report() {
     case $1 in
-        /dev/*) ;;
-        *) echo "smart_report: not a path under /dev: $1" >&2; return 1 ;;
+        */../* | */..) smart_device= ;;
+        /dev/*) smart_device=$1 ;;
+        *) smart_device= ;;
     esac
-    smartctl -x "$1"
+    if [ ! -b "$smart_device" ] && [ ! -c "$smart_device" ]; then
+        echo "smart_report: not a device under /dev: $1" >&2
+        return 1
+    fi
+    smartctl -x "$smart_device"
     smart_status=$?
     echo "# smartctl exit status $smart_status"
     [ $((smart_status & 3)) -eq 0 ]
 }
 
-# The test: a fake smartctl on PATH exits with each status; only bits 0-1 fail. A name that is no path
-# under /dev fails even when smartctl would exit 0.
+# The test: a fake smartctl on PATH exits with each status; only bits 0-1 fail. A name that is no device
+# under /dev fails even when smartctl would exit 0: an option, a way out of /dev, a folder in it.
 bin=$(mktemp -d) || exit 1
 # The fake expands $FAKE_EXIT when it runs, not here.
 # shellcheck disable=SC2016
@@ -47,8 +53,8 @@ for case in 0:0 4:0 64:0 68:0 1:1 2:1 6:1; do
     if try "${case%:*}" /dev/null; then got=0; else got=1; fi
     [ "$got" -eq "${case#*:}" ] || { echo "exit ${case%:*}: fails=$got, want ${case#*:}" >&2; exit 1; }
 done
-for name in --version -; do
+for name in --version - /dev/../dev/null /dev/shm/.. /dev/shm; do
     if try 0 "$name"; then echo "'$name' went to smartctl" >&2; exit 1; fi
 done
-echo "ok: 0, 4, 64, 68 pass; 1, 2, 6 fail; --version and - are refused"
+echo "ok: 0, 4, 64, 68 pass; 1, 2, 6 fail; what is no device under /dev is refused"
 ```

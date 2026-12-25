@@ -748,4 +748,6 @@ and every file from then on lands with no name and no extension. Whatever reads 
 as the archive's or the mod's name) carries the UUID along. When the service describes the file in an API (a file list
 with each file's name), take the name from there by the file's id and check it as untrusted input: not empty, not
 hidden, no folder separator or control character, a length limit. The URL's segment is the fallback only when the
-service names nothing. Test with a location that ends in a bare id, not only with the shape recorded years ago.
+service names nothing, and it goes through the same check: it comes from the same stranger. Decode it first, then
+check, since `..%2F..%2Fx` is a path only after the decoding. Test with a location that ends in a bare id, not only
+with the shape recorded years ago.
