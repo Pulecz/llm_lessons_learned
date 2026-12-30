@@ -1,6 +1,6 @@
 # Rules of the standard, full text
 
-Written by `make adopt` and `make upgrade` from llm_slop_rules v2.42.0, never by hand: an
+Written by `make adopt` and `make upgrade` from llm_slop_rules v2.43.0, never by hand: an
 upgrade rewrites it, and refuses while the sum on its last line does not match (FORCE=1 overwrites). A
 project's own rules go in CLAUDE.md's hard rules or in DESIGN. CLAUDE.md names each rule in one line; the
 text here is the rule. Never import this file into CLAUDE.md with `@` and never put it under
@@ -681,9 +681,14 @@ text here is the rule. Never import this file into CLAUDE.md with `@` and never 
   Next blocking spike: Sn <name>   (code profile only)
   Commits: <hash> tier N <subject> ...
   Failures: <POSTMORTEM entries written this session>
+  Clear: safe | not yet, only in this chat: <what>   (at the end of a finished plan)
   Estimates: <step> ~E min, work W, wait V; ...   (one per plan step, the mod's numbers)
   ```
+  `Clear:` tells the owner whether `/clear` loses anything. What is only in the chat, an open proposal or an idea
+  for later, is first written into the file it belongs to and committed; then the line reads `safe`. Each call
+  reads the whole conversation again, so a new plan starts better in an empty one; work that goes straight on
+  takes `/compact`.
   Reason: plans ending in a "Session close block" step left the progress band short of done, and final
   messages ran a median 52 rows (2026-10-07, 2026-12-04).
 <!-- /rule -->
-<!-- sum: 221ee79e73dc76daf7db99fd77b379873d67d85335d86c33bff5480b7ad3d285 -->
+<!-- sum: 8b3fd488291356080074fd7d104e57c77e8ebaaf74dee77ad37546307e44620a -->
