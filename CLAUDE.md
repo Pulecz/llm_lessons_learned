@@ -11,16 +11,16 @@ read `DESIGN.md` sections 1-3 and the open questions ledger, `JOURNAL.md` (newes
 
 ## Project
 What coding agents got wrong, as rules with their reason and code, for eight kinds of code; the public copy of the owner's
-private notes. For anyone who has an agent write code. Never a course, a style guide, a program or a plugin. **Status
-(2026-12-30):** the first version is written, its examples free to copy (D-008), the lessons corrected after auditer's two looks
-(0003, 0006); the kit is 2.43.2 (T-006), reports go to GitHub (0005) and `repo.toml` names the mirror; `main` goes to zabagit
-first, GitHub and the first tag wait on auditer's stamp (T-002). No plain sync before it (D-010).
+private notes. For anyone who has an agent write code. Never a course, a style guide, a program or a plugin.
+**Status (2026-12-30):** public since this day, on GitHub and zabagit (0007): 868 lessons, corrected after auditer's two looks (0003,
+0006), the examples free to copy (D-008), reports on GitHub (D-009), the kit 2.43.2. The first tag, `v0.1.0`, waits on the next kit and
+then on auditer's stamp (T-009); until then only corrections of lessons come in, no plain sync (D-010, D-014).
 
 ## Self-test (before the first edit of a session)
 Answer from the docs, not from memory; a miss means re-read, not edit.
 - Where is a lesson written first, and who pushes this repo? (DESIGN section 3)
 - What does the newest journal entry assume, and what would break it?
-- What does the first push wait on? (TASKS)
+- What does the first tag wait on? (TASKS)
 - Which Q-n waits on the owner?
 
 ## Rules
