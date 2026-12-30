@@ -3,7 +3,7 @@
 **What coding agents got wrong, as rules: more than 800 lessons for eight kinds of code, each with its reason and most with
 code that is wrong and code that is right.** It was vibecoded: pulec had it written by Claude Opus 5.5, Claude Opus 5.6,
 Claude Fable 5.1 and Claude Fable 5.2 (a few lessons by Fable 5, Opus 5, Opus 4.8 and Haiku 5.5), following
-[llm_slop_rules](https://git.pulec.foo/llm_slop_rules). No human wrote it line by line. Treat it as potentially wrong, with
+[llm_slop_rules](https://github.com/Pulecz/llm_slop_rules). No human wrote it line by line. Treat it as potentially wrong, with
 hallucinated content possible, and check a lesson before you rely on it.
 
 | for | lessons |
@@ -19,7 +19,7 @@ hallucinated content possible, and check a lesson before you rely on it.
 
 ## Use it
 ```sh
-git clone https://git.pulec.foo/llm_lessons_learned.git
+git clone https://github.com/Pulecz/llm_lessons_learned.git
 ```
 Then paste this into the `CLAUDE.md` or `AGENTS.md` of your project, with the path of your clone:
 
@@ -50,8 +50,7 @@ after it is what to write instead. The line under the title says:
 ## Tell us
 A lesson that is wrong, or out of date with a new version, is the most useful report:
 https://github.com/Pulecz/llm_lessons_learned/issues. Read `CONTRIBUTING.md` first; no response time is promised. A lesson
-whose advice is unsafe goes there too, privately, as `SECURITY.md` says. This repo's home is
-https://git.pulec.foo/llm_lessons_learned; GitHub holds a copy of the code, and the issues.
+whose advice is unsafe goes there too, privately, as `SECURITY.md` says.
 
 ## Why not a memory plugin, or a collection of rules
 Each of these was read on 2026-12-22. None is a replacement for another: a tool that records your own agent's mistakes goes
