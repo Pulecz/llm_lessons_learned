@@ -12,6 +12,8 @@ Made with them: [blik](https://github.com/Pulecz/blik), a viewer for pictures an
 [vodlore](https://github.com/Pulecz/vodlore), a website from a streamer's videos |
 [stream_ride](https://github.com/Pulecz/stream_ride), a small game
 
+Mirror: [git.pulec.foo](https://git.pulec.foo/llm_lessons_learned)
+
 It was vibecoded: pulec had it written by Claude Opus 5.5, Claude Opus 5.6, Claude Fable 5.1 and Claude Fable 5.2 (a few
 lessons by Fable 5, Opus 5, Opus 4.8 and Haiku 5.5), following llm_slop_rules. No human wrote it line by line. Treat it
 as potentially wrong, with hallucinated content possible, and check a lesson before you rely on it.
