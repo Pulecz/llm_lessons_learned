@@ -100,6 +100,8 @@ well with this list.
 | [fuguhiki](https://github.com/Pulecz/fuguhiki) | a security second look at code that agents wrote |
 | [bench_kit](https://github.com/Pulecz/bench_kit) | benchmarks of Linux desktop programs, from the outside |
 | [vodlore](https://github.com/Pulecz/vodlore) | a searchable website made from a streamer's YouTube archive |
+| [blik](https://github.com/Pulecz/blik) | a fast viewer and sorter for pictures and videos, driven by the keyboard |
+| [stream_ride](https://github.com/Pulecz/stream_ride) | a small browser game: ride a bicycle and film it, both at once |
 
 All of them follow llm_slop_rules. These lessons say what goes wrong in the code; those rules say how a project is run,
 so that the next session knows what was decided.
