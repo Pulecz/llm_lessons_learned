@@ -1,6 +1,6 @@
 # CLAUDE.md - llm_lessons_learned
 
-Standard: llm_slop_rules v2.43.2 (profile: research)
+Standard: llm_slop_rules v2.44.2 (profile: research)
 
 Guidance for LLM sessions in this repo. **New session: if any `*_handoff.md` exists in the
 root (`ls *_handoff.md`; `git status` hides one a whitelist `.gitignore` ignores), take its
@@ -12,9 +12,9 @@ read `DESIGN.md` sections 1-3 and the open questions ledger, `JOURNAL.md` (newes
 ## Project
 What coding agents got wrong, as rules with their reason and code, for eight kinds of code; the public copy of the owner's
 private notes. For anyone who has an agent write code. Never a course, a style guide, a program or a plugin.
-**Status (2026-12-30):** public since this day, on GitHub and zabagit (0007): 868 lessons, corrected after auditer's two looks (0003,
-0006), the examples free to copy (D-008), reports on GitHub (D-009), the kit 2.43.2. The first tag, `v0.1.0`, waits on the next kit and
-then on auditer's stamp (T-009); until then only corrections of lessons come in, no plain sync (D-010, D-014).
+**Status (2027-01-01):** public since 2026-12-30, on GitHub and zabagit (0007): 868 lessons, corrected after auditer's two looks (0003,
+0006), the examples free to copy (D-008), reports on GitHub (D-009), the kit 2.44.2, which has auditer's stamp. The first tag, `v0.1.0`,
+waits on the stamp of this repo (T-009); until then only corrections of lessons come in, no plain sync (D-010, D-014).
 
 ## Self-test (before the first edit of a session)
 Answer from the docs, not from memory; a miss means re-read, not edit.
@@ -53,7 +53,7 @@ before the work a rule names (`grep -n 'rule:N -->' docs/rules.md` says where; o
 - **24.** Work for another repo travels as `<source>_handoff.md`, nothing else.
 - **25.** Never kill a process by name or pattern.
 - **26.** Every plan step carries an estimate in minutes, and an overrun is said, never a stop. Calibration
-  (2026-12-30, claude-opus-5-6, 2960 steps): a step takes a median 0.35 of its estimate, a step dominated by host commands 0.63.
+  (2027-01-01, claude-opus-5-6, 3347 steps): a step takes a median 0.35 of its estimate, a step dominated by host commands 0.57.
 - **27.** No first-person authorship for the owner, and no quote they never wrote.
 - **28.** A failure that reached a person or did damage is written down.
 - **29.** A choice offered to the owner argues against every option.

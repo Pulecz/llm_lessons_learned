@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # standard.mk - llm_slop_rules targets. `include standard.mk` from the project
-# Makefile, anywhere in it. Sets no default goal: it saves `.DEFAULT_GOAL` and restores it at
+# Makefile, above its first $(shell ...) if it has one: make 4.4 hands FILE and SHA to each and works them out, unless the
+# lines below come before it (2.43.3). Sets no default goal: it saves `.DEFAULT_GOAL` and restores it at
 # its end, so the project's own first target (`help`) stays the default even when the include
 # comes first (2.27.0, a stranger's dry run: a bare `make` ran docs-check). The target
 # is `docs-check`, not `check`: it reads docs only and finishes in under a second. Chain it
@@ -29,6 +30,12 @@ handoff-done: export STANDARD_HANDOFF_FILE = $(value FILE)
 handoff-done: export STANDARD_HANDOFF_SHA = $(value SHA)
 handoff-done: ## remove an applied handoff: FILE=<name> SHA=<its sha256 at the read applied from>; a changed file is kept
 	@sh scripts/check-standard.sh --handoff-done "$$STANDARD_HANDOFF_FILE" "$$STANDARD_HANDOFF_SHA"
+
+# TAG is release.mk's, for a project that includes that file after this one: the $(shell ...) below runs before make has read it
+# (2.43.5, auditer's review).
+ifneq ($(filter release-files,$(MAKECMDGOALS)),)
+unexport TAG
+endif
 
 # A project that has a `start` of its own keeps it; `sh scripts/check-standard.sh --start` prints the same.
 ifeq ($(shell grep -lE '^([^\#:=]* )?start( [^:=]*)?:([^=]|$$)' \

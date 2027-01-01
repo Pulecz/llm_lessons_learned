@@ -1,6 +1,6 @@
 # Rules of the standard, full text
 
-Written by `make adopt` and `make upgrade` from llm_slop_rules v2.43.2, never by hand: an
+Written by `make adopt` and `make upgrade` from llm_slop_rules v2.44.2, never by hand: an
 upgrade rewrites it, and refuses while the sum on its last line does not match (FORCE=1 overwrites). A
 project's own rules go in CLAUDE.md's hard rules or in DESIGN. CLAUDE.md names each rule in one line; the
 text here is the rule. Never import this file into CLAUDE.md with `@` and never put it under
@@ -691,4 +691,4 @@ text here is the rule. Never import this file into CLAUDE.md with `@` and never 
   Reason: plans ending in a "Session close block" step left the progress band short of done, and final
   messages ran a median 52 rows (2026-10-07, 2026-12-04).
 <!-- /rule -->
-<!-- sum: cfc45ffd4ed09174d061dcd94adc99a5bc26fe7136fd413c9751e388b0d8173b -->
+<!-- sum: f3d8034d9d7de71f36bc245e08dacc9cd4ba77f0f5fe4442c4bdb9369f89f4e3 -->
